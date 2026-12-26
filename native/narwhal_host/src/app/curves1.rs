@@ -1,7 +1,7 @@
 //! Curve tools the host runs itself: Points, Lines, EvaluatePt, CloseCrv, MatchCrvDir,
 //! InsertKnot, InsertControlPoint (#1290), InsertKink (#1209), RemoveKnot (#1208),
 //! ExtractSubCrv (#1206), DeleteSubCrv (#91), InsertLineIntoCrv (#1368), CrvSeam (#91),
-//! SrfSeam (#1372), MergeCrv (#1211), JoinCopy and Align (#94, in `align.rs`).
+//! SrfSeam (#1372), Weight (#1441), MergeCrv (#1211), JoinCopy and Align (#94, in `align.rs`).
 //!
 //! Ported from `narwhal3d/commands.py` (PointsCmd, LinesCmd, EvaluatePtCmd, CloseCrvCmd,
 //! MatchCrvDirCmd, InsertKnotCmd, JoinCopyCmd): the same prompts, options, defaults,
@@ -28,6 +28,9 @@ mod srf_seam;
 // SrfPtGrid (#1371): a child module, so it shares this module's running-tool state.
 #[path = "srf_pt_grid.rs"]
 mod srf_pt_grid;
+// Weight (#1441): a child module, so it shares this module's running-tool state.
+#[path = "weight.rs"]
+mod weight;
 use crate::document::{Geometry, NurbsCurve};
 use crate::tess::P3;
 use narwhal_host_document as hd;
@@ -65,10 +68,11 @@ pub(super) enum Kind {
     SwapMeshEdge,
     DupMeshHoleBoundary,
     SrfPtGrid,
+    Weight,
     SelChain,
 }
 
-const NAMES: [(&str, Kind); 31] = [
+const NAMES: [(&str, Kind); 32] = [
     ("Points", Kind::Points),
     ("Lines", Kind::Lines),
     ("EvaluatePt", Kind::EvaluatePt),
@@ -98,6 +102,7 @@ const NAMES: [(&str, Kind); 31] = [
     ("ExtractMeshFaces", Kind::ExtractMeshFaces),
     ("SwapMeshEdge", Kind::SwapMeshEdge),
     ("SrfPtGrid", Kind::SrfPtGrid),
+    ("Weight", Kind::Weight),
     ("DupMeshHoleBoundary", Kind::DupMeshHoleBoundary),
     ("SelChain", Kind::SelChain),
 ];
@@ -729,7 +734,7 @@ impl Kind {
             Kind::ScaleNU | Kind::Shear | Kind::ArrayCrv => "",
             Kind::DupMeshEdge | Kind::ExtractMeshFaces | Kind::SwapMeshEdge => "",
             // Its prompt has numbers in it (`curve_tool_prompt`).
-            Kind::SrfPtGrid => "",
+            Kind::SrfPtGrid | Kind::Weight => "",
         }
     }
     /// The mesh-part commands (`meshpick`).
@@ -874,6 +879,7 @@ impl App {
             // preselect_names = 1: a preselection answers the object step at once.
             Kind::CloseCrv if !ids.is_empty() => return Some(self.close_curves(&r, &ids)),
             Kind::JoinCopy if !ids.is_empty() => return Some(self.join_copy(&ids)),
+            Kind::Weight => return Some(self.weight_begin(r)),
             Kind::CrvSeam if !ids.is_empty() => {
                 self.crv_tool = Some(r);
                 return Some(self.crv_seam_begin(&ids));
@@ -951,6 +957,9 @@ impl App {
         if let Some(s) = &r.mesh {
             return Some(s.prompt());
         }
+        if r.kind == Kind::Weight {
+            return Some(self.weight_prompt());
+        }
         if r.kind == Kind::SrfPtGrid {
             return Some(prompt(&srf_pt_grid::prompt(r), &r.kind.options(r)));
         }
@@ -1011,6 +1020,9 @@ impl App {
         }
         if let (Kind::InsertControlPoint, Some(id)) = (r.kind, r.first) {
             return self.insert_control_point_click(id, x, y);
+        }
+        if r.kind == Kind::Weight {
+            return quiet();
         }
         if r.kind == Kind::DupMeshHoleBoundary {
             return self.mesh_boundary_click(x, y);
@@ -1285,6 +1297,9 @@ impl App {
         }
         if kind.is_mesh_pick() {
             return self.mesh_pick_input(&text);
+        }
+        if kind == Kind::Weight {
+            return self.weight_input(&text);
         }
         if kind == Kind::Distribute && r.asking_spacing {
             return match text.parse::<f64>() {
