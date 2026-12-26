@@ -1,7 +1,7 @@
 //! Curve tools the host runs itself: Points, Lines, EvaluatePt, CloseCrv, MatchCrvDir,
 //! InsertKnot, InsertControlPoint (#1290), InsertKink (#1209), RemoveKnot (#1208),
 //! ExtractSubCrv (#1206), DeleteSubCrv (#91), InsertLineIntoCrv (#1368), CrvSeam (#91),
-//! SrfSeam (#1372), MergeCrv (#1211), JoinCopy and Align (#94, in `align.rs`).
+//! SrfSeam (#1372), SetPt (#1431), MergeCrv (#1211), JoinCopy and Align (#94, in `align.rs`).
 //!
 //! Ported from `narwhal3d/commands.py` (PointsCmd, LinesCmd, EvaluatePtCmd, CloseCrvCmd,
 //! MatchCrvDirCmd, InsertKnotCmd, JoinCopyCmd): the same prompts, options, defaults,
@@ -28,6 +28,9 @@ mod srf_seam;
 // SrfPtGrid (#1371): a child module, so it shares this module's running-tool state.
 #[path = "srf_pt_grid.rs"]
 mod srf_pt_grid;
+// SetPt (#1431): a child module, so it shares this module's running-tool state.
+#[path = "set_pt.rs"]
+mod set_pt;
 use crate::document::{Geometry, NurbsCurve};
 use crate::tess::P3;
 use narwhal_host_document as hd;
@@ -65,10 +68,11 @@ pub(super) enum Kind {
     SwapMeshEdge,
     DupMeshHoleBoundary,
     SrfPtGrid,
+    SetPt,
     SelChain,
 }
 
-const NAMES: [(&str, Kind); 31] = [
+const NAMES: [(&str, Kind); 32] = [
     ("Points", Kind::Points),
     ("Lines", Kind::Lines),
     ("EvaluatePt", Kind::EvaluatePt),
@@ -98,6 +102,7 @@ const NAMES: [(&str, Kind); 31] = [
     ("ExtractMeshFaces", Kind::ExtractMeshFaces),
     ("SwapMeshEdge", Kind::SwapMeshEdge),
     ("SrfPtGrid", Kind::SrfPtGrid),
+    ("SetPt", Kind::SetPt),
     ("DupMeshHoleBoundary", Kind::DupMeshHoleBoundary),
     ("SelChain", Kind::SelChain),
 ];
@@ -166,6 +171,8 @@ pub(super) struct Running {
     align_world: bool,
     /// The mesh-part commands' session (`meshpick`).
     mesh: Option<Box<meshpick::Session>>,
+    /// SetPt's options and control points.
+    set_pt: set_pt::Session,
     /// SrfPtGrid's counts and options.
     grid: srf_pt_grid::Grid,
     chain: super::sel_chain::Options,
@@ -598,6 +605,7 @@ impl Kind {
             Kind::SelChain => r.chain.shown(),
             Kind::Dir => r.dir.as_ref().map(|d| d.options()).unwrap_or_default(),
             k if k.is_affine() => r.xf.as_ref().map(|s| s.options(k)).unwrap_or_default(),
+            Kind::SetPt if r.first.is_some() => r.set_pt.options(),
             Kind::Align => align::options(r.first.is_some(), r.align_mode, r.align_world),
             Kind::CloseCrv => vec![
                 format!("CloseWideGapsWithLine={}", yn(r.close_wide)),
@@ -720,6 +728,9 @@ impl Kind {
             Kind::Distribute if r.dir_pick => "End of direction:",
             Kind::Distribute if r.first.is_some() => "Direction:",
             Kind::Distribute => "Select objects to distribute:",
+            // NEW (OURS prompts, #1431).
+            Kind::SetPt if r.first.is_some() => "Location to match:",
+            Kind::SetPt => "Select objects to set:",
             Kind::Align => align::prompt(r.first.is_some(), r.align_mode),
             Kind::Dir => r
                 .dir
@@ -764,6 +775,7 @@ impl Kind {
             || r.xf.as_ref().is_some_and(|s| s.wants_point())
             || (self == Kind::Distribute && r.first.is_some() && !r.asking_spacing)
             || (self == Kind::Align && r.align_mode.is_some())
+            || (self == Kind::SetPt && r.first.is_some())
             || (self == Kind::SrfPtGrid && srf_pt_grid::wants_points(r))
             || (matches!(self, Kind::Radius | Kind::Diameter)
                 && (!r.select_curve || r.limit.is_some()))
@@ -868,12 +880,14 @@ impl App {
                 .is_mesh_pick()
                 .then(|| Box::new(meshpick::Session::new(kind))),
             grid: Default::default(),
+            set_pt: Default::default(),
             chain: Default::default(),
         };
         match kind {
             // preselect_names = 1: a preselection answers the object step at once.
             Kind::CloseCrv if !ids.is_empty() => return Some(self.close_curves(&r, &ids)),
             Kind::JoinCopy if !ids.is_empty() => return Some(self.join_copy(&ids)),
+            Kind::SetPt => return Some(self.set_pt_begin(r, ids)),
             Kind::CrvSeam if !ids.is_empty() => {
                 self.crv_tool = Some(r);
                 return Some(self.crv_seam_begin(&ids));
@@ -1196,6 +1210,7 @@ impl App {
                 self.distribute(&ids, "Direction", Some(d), center, spacing)
             }
             Kind::Align => self.align_run(Some(q)),
+            Kind::SetPt => self.set_pt_run(q),
             _ => quiet(),
         }
     }
@@ -1251,7 +1266,7 @@ impl App {
             }
             Kind::CrvSeam => self.crv_seam_begin(&ids),
             Kind::SrfSeam => self.srf_seam_begin(ids[0]),
-            Kind::Align => {
+            Kind::Align | Kind::SetPt => {
                 r.first = Some(ids[0]);
                 r.set = ids;
                 self.ask_curve_tool();
@@ -1527,6 +1542,13 @@ impl App {
                 quiet()
             }
             (Kind::Align, _) => self.align_option(opt, value),
+            (Kind::SetPt, _) => {
+                if let Err(e) = r.set_pt.set(opt, value) {
+                    return self.curve_tool_say(e, false);
+                }
+                self.ask_curve_tool();
+                quiet()
+            }
             (Kind::Distribute, "Mode") => {
                 match value.as_deref().map(str::to_ascii_lowercase).as_deref() {
                     Some("gap") => r.center = false,

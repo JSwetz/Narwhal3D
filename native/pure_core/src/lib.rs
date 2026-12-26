@@ -201,6 +201,7 @@ pub mod reduce_polyline;
 pub mod remove_join_cv;
 pub mod remove_knot;
 pub mod revolve_options;
+pub mod set_coordinates;
 pub mod show_edges;
 pub mod simplify_crv;
 pub mod single_span;
