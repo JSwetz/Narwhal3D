@@ -497,6 +497,8 @@ pub(super) struct Running {
     keep_original: bool,
     /// MergeCrv `DeleteInput`.
     delete_input: bool,
+    /// MeshSplit `Direction=View`.
+    cut_by_view: bool,
     /// Dir's session.
     dir: Option<Box<super::dir::Session>>,
     /// CrvSeam: the closed curves being adjusted (empty: at the object step), and the
@@ -1052,6 +1054,7 @@ impl Kind {
         let yn = |b: bool| if b { "Yes" } else { "No" };
         match self {
             Kind::PolylineOnMesh => r.on_mesh.options(),
+            Kind::MeshSplit if !r.set.is_empty() => vec![mesh_on_split::cut_direction(r)],
             Kind::Points => vec!["Undo".into()],
             Kind::Lines if r.points.len() >= 3 => vec!["Close".into(), "Undo".into()],
             Kind::Lines => vec!["Undo".into()],
@@ -1639,6 +1642,7 @@ impl App {
             evaluate: self.evaluate_options,
             keep_original: false,
             delete_input: true,
+            cut_by_view: false,
             dir: (kind == Kind::Dir).then(Box::default),
             seams: Vec::new(),
             seam_last: 0,
@@ -2938,6 +2942,7 @@ impl App {
                 self.ask_curve_tool();
                 quiet()
             }
+            (Kind::MeshSplit, "Direction") => self.cut_option(name, value),
             (Kind::MergeCrv, "DeleteInput") => {
                 match yes(value, r.delete_input) {
                     Some(b) => r.delete_input = b,

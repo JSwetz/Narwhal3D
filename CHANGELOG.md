@@ -31,7 +31,7 @@ All notable public changes are recorded here. Narwhal 3D is an early prerelease;
 - **Draw order:** points take a draw order too; in a mixed selection, surfaces, solids and meshes are ignored rather than refusing the whole command, and the selection prompt does not pick them.
 - **ArrayCrvOnSrf:** a path curve clicked nearer its end starts the copies at that end.
 - **EndBulge:** `Continuity1` and `Continuity2` set the continuity at each end separately (typing `Continuity` sets both).
-- **MeshSplit:** lines and polylines cut meshes, extruded along the construction plane's Z; curved cutting curves still refuse by name.
+- **MeshSplit:** lines and polylines cut meshes, extruded along the construction plane's Z.
 - **PlanarDifference / PlanarIntersection:** now work on planar surfaces as well as closed curves, giving exact planar faces; results take the first object's layer, colour and other attributes. Surfaces with holes and curve/surface mixes are refused by name.
 - **Patch:** meshes are patched through their vertices; `StartingSurface=Yes` asks for the starting surface on its own and `DeleteInput=Yes` deletes it; `Stiffness` accepts values above 1 (stiffer, flatter), with the deviation still reported.
 - **New commands:** UnjoinEdge (split a polysurface along picked edges into naked edges, nothing moves), SetLinetype (set the selected objects' linetype by name, ByLayer or ByParent) and OneView (show only the active viewport, run again to restore the layout).
@@ -74,6 +74,7 @@ All notable public changes are recorded here. Narwhal 3D is an early prerelease;
 - **ApplyCrv (native host):** curves and points of the world XY plane are put onto an untrimmed surface: the rectangle that CreateUVCrv drew, or else the rectangle around the selection, stands for the whole surface. The curves on the surface are exact where their degree stays at 9 or below, else fitted within the tolerance and called approximate; the largest deviation is measured either way. What lies outside the surface is cut off. The inputs stay, and one run is one Undo step.
 - **New commands:** OffsetCrvOnSrf offsets curves that lie on a surface, exactly where the surface allows and otherwise as a named approximation with its deviation (#1638); ArrayHolePolar copies a hole round a centre on its face, each copy exact (#1647).
 - **New commands:** PolylineOnMesh draws a polyline that follows a mesh (#1648), and MeshSplit splits a mesh with another mesh (#1654).
+- **MeshSplit with curved curves and surfaces:** MeshSplit also cuts with curved curves, along the construction plane's Z like lines and polylines, and with surfaces, polysurfaces and solids. `Direction=View` cuts with curves along the view direction of a parallel view instead. Lines, polylines and flat surfaces cut exactly; a curved cut is made of chords, and the message names that route approximate with its largest measured distance (#1654).
 - **New commands:** ArrayCrvOnSrf arrays objects along a curve on a surface, following the surface (#1646), and MeshFromPoints makes a mesh through points (#1653).
 - **EndBulge:** adjusts the bulge at the end of a curve exactly, dragging the handle with a live preview, and now also at a picked edge of a surface (#1645).
 - **Gumball:** with Object Snap on, a scale handle dragged onto the gumball origin snaps to it and flattens the object.
