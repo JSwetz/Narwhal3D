@@ -82,6 +82,8 @@ mod edit_points_tests;
 mod soft_transform;
 mod sweep_chain;
 mod sweep_ends;
+#[cfg(test)]
+mod text_icon_size_tests;
 mod text_mask;
 pub use input::{DividerDrag, PointerShape, DIVIDER_GRAB_PX, MIN_VIEW_PX};
 mod apply_mesh_uvn;
@@ -206,6 +208,8 @@ mod selection_measure_tests;
 mod session_prompt;
 mod set_linetype;
 mod setcmds;
+// SelBlockInstance ... BlockResetScale (#2012-#2017).
+mod blockcmds;
 // SelVolumeObject (#1739).
 mod sel_volume_object;
 mod shape_cmds;
@@ -257,11 +261,13 @@ mod display_toggles;
 #[cfg(test)]
 mod gpu_bounded_tests;
 mod iges_export;
+// SaveAsTemplate and New <template> (#100).
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]
 mod load_open_tests;
 mod make2d;
+mod templates;
 // PointCloudContour (#1930).
 #[cfg(test)]
 mod menu_reach_tests;
@@ -430,6 +436,8 @@ pub struct App {
     capture_draft: picture::Capture,
     /// A running annotation command (Text, Leader, Dim*).
     annotating: Option<annot::Pending>,
+    /// The block instance commands (#2012-#2017).
+    blockc: blockcmds::State,
     /// Text's Height option, remembered for the session (default 1).
     text_height: f64,
     tooling: Option<measure::Pending>,
@@ -1569,6 +1577,13 @@ pub const HOST_RUN_COMMANDS: &[&str] = &[
     // Block, ExplodeBlock: `annot` (host_document create_block / explode).
     "Block",
     "ExplodeBlock",
+    // SelBlockInstance ... BlockResetScale (#2012-#2017): `blockcmds`.
+    "SelBlockInstance",
+    "SelBlockInstanceNamed",
+    "SelMirroredBlocks",
+    "CreateUniqueBlock",
+    "ReplaceBlock",
+    "BlockResetScale",
     "Hatch",
     "ImportAnnotationStyles",
     "LayerStateManager",
@@ -1630,6 +1645,8 @@ pub const HOST_RUN_COMMANDS: &[&str] = &[
     "SelLight",
     "PointLight",
     "DirectionalLight",
+    "LinearLight",
+    "RectangularLight",
     "Spotlight",
     "SetViewToSpotlight",
     "SetSpotlightToView",
@@ -1942,6 +1959,7 @@ pub const HOST_RUN_COMMANDS: &[&str] = &[
     "OptionsImport",
     "OptionsExport",
     "IGESExport",
+    "SaveAsTemplate",
     "ShowSelected",
     "UnlockSelected",
     "SetLayerToObject",
@@ -1982,6 +2000,11 @@ pub const HOST_RUN_COMMANDS: &[&str] = &[
     "UnweldVertex",
     "WeldEdge",
     "ExtractRenderMesh",
+    // ShrinkWrap (#1885), QuadRemesh (#1883), CreateRegions (#1876): `shrink_wrap`,
+    // `create_regions` (curve tools).
+    "ShrinkWrap",
+    "QuadRemesh",
+    "CreateRegions",
     // PolylineOnMesh (#1648), MeshSplit (#1654): `mesh_on_split`.
     "PolylineOnMesh",
     "MeshSplit",
@@ -2036,6 +2059,7 @@ pub const HOST_CHROME_KEYS: &[&str] = &[
     "revert",
     "save",
     "saveas",
+    "saveastemplate",
     "import",
     "export",
     "insert",
@@ -2165,6 +2189,13 @@ pub const HOST_DISPATCH_KEYS: &[&str] = &[
     // Block, ExplodeBlock: `annot`.
     "block",
     "explodeblock",
+    // #2012-#2017: `blockcmds`.
+    "selblockinstance",
+    "selblockinstancenamed",
+    "selmirroredblocks",
+    "createuniqueblock",
+    "replaceblock",
+    "blockresetscale",
     "scaletextheight",
     // SelBoundary (#1728): `sel_boundary`.
     "selboundary",
@@ -2456,6 +2487,9 @@ pub const HOST_DISPATCH_KEYS: &[&str] = &[
     "unweldvertex",
     "weldedge",
     "extractrendermesh",
+    "shrinkwrap",
+    "quadremesh",
+    "createregions",
     // #1649, #1652 (`mesh_bool`): the toolbar's Mesh Boolean union and Weld right-click.
     "meshbooleanunion",
     "weldvertices",
@@ -2672,6 +2706,8 @@ pub const HOST_DISPATCH_KEYS: &[&str] = &[
     "sellight",
     "pointlight",
     "directionallight",
+    "linearlight",
+    "rectangularlight",
     "spotlight",
     "setviewtospotlight",
     "setspotlighttoview",
@@ -2694,22 +2730,36 @@ fn copy_each(
     names: &[String],
     ms: &[[f64; 16]],
 ) -> Result<(String, bool), String> {
-    let originals: Vec<_> = names
+    let pairs: Vec<(String, [f64; 16])> = ms
         .iter()
-        .filter_map(|n| doc.objects.iter().find(|o| &o.id_string() == n))
-        .map(|o| (o.id, o.geometry.clone(), o.color))
+        .flat_map(|m| names.iter().map(|n| (n.clone(), *m)))
+        .collect();
+    copy_pairs(h, doc, &pairs)
+}
+
+/// Each named object copied by ITS OWN transform, all as ONE Undo record (`copy_each` with
+/// one matrix per object: ScalePositions Copy=Yes).
+pub(crate) fn copy_pairs(
+    h: &mut History,
+    doc: &mut crate::document::Document,
+    pairs: &[(String, [f64; 16])],
+) -> Result<(String, bool), String> {
+    let originals: Vec<_> = pairs
+        .iter()
+        .filter_map(|(n, m)| {
+            let o = doc.objects.iter().find(|o| &o.id_string() == n)?;
+            Some((o.id, o.geometry.clone(), o.color, *m))
+        })
         .collect();
     let mut copies = Vec::new();
     let mut sources = Vec::new();
-    for m in ms {
-        for (id, g, _) in &originals {
-            let mut g = g.clone();
-            geom::transform(&mut g, m)?;
-            // Every copy, solid or not, names ITS OWN source (in copy order): the
-            // authority pairs added objects with this queue one for one.
-            sources.push((narwhal_host_document::Id(*id), *m));
-            copies.push(g);
-        }
+    for (id, g, _, m) in &originals {
+        let mut g = g.clone();
+        geom::transform(&mut g, m)?;
+        // Every copy, solid or not, names ITS OWN source (in copy order): the
+        // authority pairs added objects with this queue one for one.
+        sources.push((narwhal_host_document::Id(*id), *m));
+        copies.push(g);
     }
     if let Some(a) = h.authority.as_mut() {
         a.pending_copies = sources;
@@ -3153,6 +3203,7 @@ impl App {
             capture: None,
             capture_draft: Default::default(),
             annotating: None,
+            blockc: Default::default(),
             text_height: 1.0,
             tooling: None,
             evaluate_options: Default::default(),
@@ -3359,13 +3410,27 @@ impl App {
         Ok(())
     }
 
+    /// Applies a changed interface, text or icon size: the chrome, then the viewports in
+    /// the room it leaves them.
+    fn relay_chrome(&mut self) {
+        self.hud.reapply_interface_scale();
+        let [x, y, w, h] = self.hud.bands(self.width, self.height).viewport;
+        self.scene.set_area(x, y, w, h);
+    }
+
     /// Menu and toolbar commands use the same history path as keyboard/typed commands.
     /// View > Theme / Interface Scale / Show Unavailable (ui.py `set_shell_theme`,
     /// `set_interface_scale`, `set_show_unavailable`): applied live and saved under the
     /// shared keys. OURS: today's app applies a scale choice after a restart; the
     /// native host can re-lay its chrome at once, so it does.
     fn view_preference(&mut self, key: &str) -> Changed {
-        use narwhal_host_chrome::{VIEW_SCALE, VIEW_SHOW_UNAVAILABLE, VIEW_THEME};
+        use narwhal_host_chrome::{
+            VIEW_ICON_SIZE, VIEW_SCALE, VIEW_SHOW_UNAVAILABLE, VIEW_TEXT_SIZE, VIEW_THEME,
+        };
+        let size = [VIEW_TEXT_SIZE, VIEW_ICON_SIZE]
+            .iter()
+            .enumerate()
+            .find_map(|(k, pre)| Some((k, key.strip_prefix(pre)?.parse::<i64>().ok()?)));
         use narwhal_ui_core::theme::ThemeId;
         let saved = if let Some(name) = key.strip_prefix(VIEW_THEME) {
             let t = match name {
@@ -3382,10 +3447,12 @@ impl App {
             .and_then(|p| p.parse::<i64>().ok())
         {
             self.hud.scale_percent = Some(p);
-            self.hud.reapply_interface_scale();
-            let [x, y, w, h] = self.hud.bands(self.width, self.height).viewport;
-            self.scene.set_area(x, y, w, h);
+            self.relay_chrome();
             ("interface_scale", p.into())
+        } else if let Some((k, p)) = size {
+            self.hud.size_percents[k] = p;
+            self.relay_chrome();
+            (crate::prefs::SIZE_KEYS[k], p.into())
         } else if key == VIEW_SHOW_UNAVAILABLE {
             self.hud.show_unavailable = !self.hud.show_unavailable;
             ("show_unavailable", self.hud.show_unavailable.into())
@@ -3876,6 +3943,7 @@ impl App {
         // Open asks after the unsaved-changes question (unsaved::Replace::Open).
         let request = match word.as_str() {
             "saveas" => Some(self.save_request("Save As")),
+            "saveastemplate" if path.is_none() => Some(self.template_request()),
             "save" if untitled => Some(self.save_request("Save")),
             "open" => None,
             // OURS (native extra): an image on the clipboard is offered before the chooser.
@@ -3899,6 +3967,7 @@ impl App {
             if let Some(req) = request {
                 let name = match word.as_str() {
                     "saveas" => "SaveAs".to_string(),
+                    "saveastemplate" => templates::NAME.to_string(),
                     w => format!("{}{}", w[..1].to_ascii_uppercase(), &w[1..]),
                 };
                 match self.choose_full(req) {
@@ -3912,10 +3981,16 @@ impl App {
         Some(match word.as_str() {
             "open" => self.guard(unsaved::Replace::Open(path)),
             "revert" => self.revert(!line.trim_start().starts_with('-')),
-            "new" => self.guard(unsaved::Replace::New),
+            "new" => match path {
+                None => self.guard(unsaved::Replace::New),
+                Some(p) => self
+                    .template_to_open(&p.to_string_lossy())
+                    .and_then(|p| self.guard(unsaved::Replace::Template(p))),
+            },
             "close" => self.guard(unsaved::Replace::Close),
             "exit" => self.guard(unsaved::Replace::Exit),
             "save" | "saveas" => self.guarded_save(path, word == "saveas"),
+            "saveastemplate" => self.save_as_template(rest, path),
             "incrementalsave" => self.incremental_save(),
             "saveacopy" => self.save_a_copy(),
             "insert" => match path {
@@ -5036,6 +5111,7 @@ impl App {
         }
         let p = crate::prefs::load(&path);
         self.hud.scale_percent = crate::prefs::interface_scale_percent(&path);
+        self.hud.size_percents = crate::prefs::size_percents(&path);
         self.hud.show_unavailable = crate::prefs::show_unavailable(&path);
         self.hud.view_gizmo_enabled = crate::prefs::view_gizmo(&path);
         self.hud.view_gizmo_all_panes = crate::prefs::view_gizmo_all_panes(&path);
@@ -5104,14 +5180,13 @@ impl App {
     /// at the viewports' top right, the docked panel's size, 80% of its height).
     pub(crate) fn undock_panel(&mut self) {
         let s = self.hud.chrome_state.scale;
-        let r = narwhal_host_chrome::Chrome::regions_layout(
-            self.width,
-            self.height,
-            s,
-            self.hud.chrome_state.dock_width,
-            self.hud.chrome_state.compact,
-        );
-        let w = r.right[2] - r.right[0] - narwhal_host_chrome::metrics::RIGHT_RAIL_W * s;
+        let docked = narwhal_host_chrome::ChromeState {
+            dock_open: true,
+            dock_float: None,
+            ..self.hud.chrome_state.clone()
+        };
+        let r = narwhal_host_chrome::Chrome::regions_state(self.width, self.height, &docked);
+        let w = r.right[2] - r.right[0] - docked.rail_w();
         let h = ((r.right[3] - r.right[1]) * 0.8).max(120.0 * s);
         let top = self.height as f64 - r.viewport[3] + 24.0 * s;
         let x = (r.viewport[2] - w - 24.0 * s).max(r.viewport[0]);
@@ -5122,11 +5197,11 @@ impl App {
     /// back the viewports' width, neither narrower than `Chrome::DOCK_MIN_W`. Kept for
     /// the session, as today's app's dock area width is.
     pub(crate) fn drag_dock_edge(&mut self, edge: f64) {
-        use narwhal_host_chrome::{metrics::RIGHT_RAIL_W, Chrome};
+        use narwhal_host_chrome::Chrome;
         let st = &self.hud.chrome_state;
         let s = st.scale;
         let r = Chrome::regions_state(self.width, self.height, st);
-        let rail_x = r.right[2] - RIGHT_RAIL_W * s;
+        let rail_x = r.right[2] - st.rail_w();
         let min = Chrome::DOCK_MIN_W * s;
         let max = (rail_x - r.viewport[0] - min).max(min);
         let w = (rail_x - edge).clamp(min, max) / s;
@@ -5291,6 +5366,7 @@ impl App {
             || self.picturing.is_some()
             || self.picture_wait
             || self.annotating.is_some()
+            || self.blockc.pending.is_some()
             || self.tooling.is_some()
             || self.crv_tool.is_some()
             || self.tangent.is_some()
@@ -6940,8 +7016,10 @@ impl App {
             // the selection and Gumball stay (MEASURED today, edge hunt keys/leak_keys/16).
             let replaced = self.generation != generation;
             let replacing = matches!(word.as_str(), "new" | "open" | "close" | "exit" | "revert");
-            if !matches!(word.as_str(), "export" | "save" | "saveas" | "print")
-                && (replaced || !replacing)
+            if !matches!(
+                word.as_str(),
+                "export" | "save" | "saveas" | "saveastemplate" | "print"
+            ) && (replaced || !replacing)
             {
                 // Another document came with its display: nothing to build again (#1244).
                 changed.geometry |= !replacing;
@@ -7150,6 +7228,9 @@ impl App {
             return c;
         }
         if let Some(c) = self.annotation_command(word) {
+            return c;
+        }
+        if let Some(c) = self.block_command(word) {
             return c;
         }
         if let Some(c) = self.tool_command(word) {
@@ -8236,9 +8317,8 @@ impl App {
         }
         let command = crate::select::command(&name)?;
         let locked: Vec<[u8; 16]> = self.pick_blocked();
-        let mut facts = crate::select::facts_with_closed(&self.scene.doc, &locked, &|id| {
-            self.brep_airtight(id)
-        });
+        let mut facts =
+            crate::select::facts_with_closed(&self.scene.doc, &locked, &|id| self.shape_facts(id));
         self.mark_subds(&mut facts);
         self.apply_filter(&name, command, &facts)
     }
@@ -8349,14 +8429,34 @@ impl App {
     }
 
     /// A brep's IsSolid from its exact master's `airtight` (None: no master).
-    fn brep_airtight(&self, id: &[u8; 16]) -> Option<bool> {
-        let d = &self.history.authority.as_ref()?.doc;
-        d.object(narwhal_host_document::Id(*id))?
-            .master
-            .as_ref()?
-            .summary
-            .get("airtight")?
-            .as_bool()
+    /// The selection filters' facts from an object's exact master summary; an exact shape
+    /// without a stored master (a recipe) is measured from its replayed OCCT shape.
+    fn shape_facts(&self, id: &[u8; 16]) -> crate::select::ShapeFacts {
+        let Some(a) = self.history.authority.as_ref() else {
+            return Default::default();
+        };
+        let hid = narwhal_host_document::Id(*id);
+        let Some(o) = a.doc.object(hid) else {
+            return Default::default();
+        };
+        if let Some(m) = &o.master {
+            return crate::select::ShapeFacts::from_summary(&m.summary);
+        }
+        let solid = self
+            .scene
+            .doc
+            .objects
+            .iter()
+            .any(|x| x.id == *id && matches!(x.geometry, Geometry::Solid(_)));
+        if !solid {
+            return Default::default();
+        }
+        a.doc
+            .exact_shape_of(hid)
+            .ok()
+            .and_then(|b| narwhal_host_document::Master::measure(b).ok())
+            .map(|m| crate::select::ShapeFacts::from_summary(&m.summary))
+            .unwrap_or_default()
     }
 
     /// The name of whatever owns the command line (a command or one of the host's
@@ -8385,6 +8485,7 @@ impl App {
             || self.picturing.is_some()
             || self.picture_wait
             || self.annotating.is_some()
+            || self.blockc.pending.is_some()
             || self.tooling.is_some()
             || self.crv_tool.is_some()
             || self.tangent.is_some()
@@ -8784,6 +8885,12 @@ impl App {
                 self.sync();
                 c
             }
+            Action::Run(line) if self.blockc.pending.is_some() => {
+                self.hud.cmd.clear();
+                let c = self.block_input(&line);
+                self.sync();
+                c
+            }
             Action::Run(line) if self.annotating.is_some() => {
                 self.hud.cmd.clear();
                 let c = self.annotation_input(&line);
@@ -9043,6 +9150,7 @@ impl App {
                 self.picture_cancel()
             }
             Action::Cancel if self.annotating.is_some() => self.annotation_cancel(),
+            Action::Cancel if self.blockc.pending.is_some() => self.block_cancel(),
             Action::Cancel if self.tooling.is_some() => self.tool_cancel(),
             Action::Cancel if self.crv_tool.is_some() => self.curve_tool_escape(),
             Action::Cancel if self.tangent.is_some() => self.tangent_cancel(),
@@ -10611,6 +10719,11 @@ impl App {
                 self.sync();
                 c
             }
+            Click::Viewport if self.blockc.pending.is_some() => {
+                let c = self.block_click(x, y);
+                self.sync();
+                c
+            }
             Click::Viewport if self.annotating.is_some() => {
                 let c = self.annotation_click(x, y);
                 self.sync();
@@ -11327,7 +11440,12 @@ impl App {
         (origin, axes): (crate::camera::P3, [crate::camera::P3; 3]),
     ) -> Option<crate::gumball::Widget> {
         let cam = &self.scene.views[view].camera;
-        let mut w = crate::gumball::widget_scaled(cam, origin, axes, self.hud.chrome_state.scale)?;
+        let mut w = crate::gumball::widget_scaled(
+            cam,
+            origin,
+            axes,
+            self.hud.chrome_state.interface_scale(),
+        )?;
         if self.gumball_extrude_available() {
             w.handles = narwhal_host_gumball::handles(
                 w.frame.origin,
@@ -12106,7 +12224,7 @@ impl App {
                         cam,
                         o,
                         w.frame.axes,
-                        self.hud.chrome_state.scale,
+                        self.hud.chrome_state.interface_scale(),
                     ) {
                         if dots {
                             n.handles = narwhal_host_gumball::handles(
@@ -12651,7 +12769,10 @@ pub(crate) mod tests {
     #[test]
     fn mesh_box_typed_flow_creates_a_quad_mesh() {
         let mut a = app();
-        typed(&mut a, "MeshBox\n0,0,0\n2,3,0\n4\n2\n3\n4\n");
+        typed(
+            &mut a,
+            "MeshBox\nXCount=2\nYCount=3\nZCount=4\n0,0,0\n2,3,0\n4\n",
+        );
         assert_eq!(a.scene.doc.objects.len(), 1, "{}", last(&a));
         assert_eq!(last(&a), "Created MeshBox1");
         let mesh = narwhal_pure_core::mesh_box::mesh_box(
@@ -12680,9 +12801,12 @@ pub(crate) mod tests {
         }
         typed(&mut a, "Undo\n");
         assert!(a.scene.doc.objects.is_empty(), "one Undo removes it");
-        typed(&mut a, "MeshBox\n0,0,0\n2,3,0\n4\n0\n3\n4\n");
+        typed(
+            &mut a,
+            "MeshBox\nXCount=0\nYCount=3\nZCount=4\n0,0,0\n2,3,0\n4\n",
+        );
         assert!(a.scene.doc.objects.is_empty(), "count 0 creates nothing");
-        assert!(last(&a).contains("X count"), "{}", last(&a));
+        assert!(last(&a).contains("XCount"), "{}", last(&a));
     }
 
     /// MeshSphere (#1223): typed centre/radius/counts create one closed mesh
@@ -12691,7 +12815,10 @@ pub(crate) mod tests {
     #[test]
     fn mesh_sphere_typed_flow_creates_a_closed_mesh() {
         let mut a = app();
-        typed(&mut a, "MeshSphere\n1,2,3\n2.5\n4\n8\n");
+        typed(
+            &mut a,
+            "MeshSphere\nVerticalFaces=4\nAroundFaces=8\n1,2,3\n2.5\n",
+        );
         assert_eq!(a.scene.doc.objects.len(), 1, "{}", last(&a));
         assert_eq!(last(&a), "Created MeshSphere1");
         match &a.scene.doc.objects[0].geometry {
@@ -12709,9 +12836,12 @@ pub(crate) mod tests {
             }
             other => panic!("expected a mesh object, got {other:?}"),
         }
-        typed(&mut a, "MeshSphere\n0,0,0\n0\n4\n8\n");
+        typed(
+            &mut a,
+            "MeshSphere\nVerticalFaces=4\nAroundFaces=8\n0,0,0\n0\n",
+        );
         assert_eq!(a.scene.doc.objects.len(), 1, "radius 0 creates nothing");
-        assert!(last(&a).contains("radius must be positive"), "{}", last(&a));
+        assert!(last(&a).contains("adius must be positive"), "{}", last(&a));
     }
 
     /// MeshEllipsoid (#1486): typed centre and axes create ONE closed mesh whose every
@@ -12764,7 +12894,10 @@ pub(crate) mod tests {
     #[test]
     fn mesh_truncated_cone_typed_flow_creates_a_closed_mesh() {
         let mut a = app();
-        typed(&mut a, "MeshTruncatedCone\n0,0,0\n3\n0,0,4\n1\n2\n6\n");
+        typed(
+            &mut a,
+            "MeshTruncatedCone\nVerticalFaces=2\nAroundFaces=6\n0,0,0\n3\n0,0,4\n1\n",
+        );
         assert_eq!(a.scene.doc.objects.len(), 1, "{}", last(&a));
         assert_eq!(last(&a), "Created MeshTruncatedCone1");
         let doc = &a.history.authority.as_ref().unwrap().doc;
@@ -12784,7 +12917,7 @@ pub(crate) mod tests {
             }
             other => panic!("expected a mesh object, got {other:?}"),
         }
-        typed(&mut a, "MeshTruncatedCone\n0,0,0\n3\n0,0,0\n1\n2\n6\n");
+        typed(&mut a, "MeshTruncatedCone\n0,0,0\n3\n0,0,0\n1\n");
         assert_eq!(
             a.scene.doc.objects.len(),
             1,
@@ -12792,6 +12925,50 @@ pub(crate) mod tests {
         );
         assert!(
             last(&a).contains("the height must not be zero"),
+            "{}",
+            last(&a)
+        );
+    }
+
+    /// B56: a typed number at "Center of top:" is the height along the CPlane Z; the face
+    /// counts and Solid are options with defaults (Enter is not needed after the top radius),
+    /// and Solid=No leaves both rims open.
+    #[cfg(has_opennurbs)]
+    #[test]
+    fn mesh_truncated_cone_typed_height_and_options() {
+        let mut a = app();
+        typed(
+            &mut a,
+            "MeshTruncatedCone\nAroundFaces=8\n1,2,0\n3\n10\n2\n",
+        );
+        assert_eq!(last(&a), "Created MeshTruncatedCone1");
+        let doc = &a.history.authority.as_ref().unwrap().doc;
+        let id = narwhal_host_document::Id(a.scene.doc.objects[0].id);
+        // Default VerticalFaces=10: 10 bands of 8 quads, two fans of 8 triangles.
+        assert_eq!(doc.mesh_face_counts(id).unwrap(), (16, 80));
+        let Geometry::Mesh { vertices, .. } = &a.scene.doc.objects[0].geometry else {
+            panic!("expected a mesh");
+        };
+        let top = vertices.iter().map(|v| v[2]).fold(f64::MIN, f64::max);
+        let low = vertices.iter().map(|v| v[2]).fold(f64::MAX, f64::min);
+        assert_eq!((low, top), (0.0, 10.0), "10 high along the CPlane Z");
+        for v in &vertices[80..88] {
+            assert!(
+                ((v[0] - 1.0).hypot(v[1] - 2.0) - 2.0).abs() <= 1e-12,
+                "{v:?}"
+            );
+        }
+        typed(
+            &mut a,
+            "MeshTruncatedCone\nSolid=No\nVerticalFaces=1\nAroundFaces=6\n0,0,0\n3\n4\n1\n",
+        );
+        assert_eq!(last(&a), "Created MeshTruncatedCone2");
+        let doc = &a.history.authority.as_ref().unwrap().doc;
+        let id = narwhal_host_document::Id(a.scene.doc.objects[1].id);
+        assert_eq!(doc.mesh_face_counts(id).unwrap(), (0, 6), "no caps");
+        typed(&mut a, "MeshTruncatedCone\nCapFaceStyle\n");
+        assert!(
+            last(&a).contains("the CapFaceStyle option is not implemented yet"),
             "{}",
             last(&a)
         );
@@ -21462,6 +21639,132 @@ mod typed_selection {
             .any(|l| l.contains("could not be read")));
     }
 
+    fn sel_names(a: &mut App, c: &str) -> Vec<u32> {
+        a.scene.selected.clear();
+        typed(a, &format!("{c}\n"));
+        a.scene.selected.clone()
+    }
+
+    fn push_curve(a: &mut App, id: u8, c: crate::document::NurbsCurve) {
+        a.scene.doc.objects.push(crate::document::Object {
+            id: [id; 16],
+            color: crate::edit::DEFAULT_COLOR,
+            geometry: Geometry::Curve(c),
+        });
+    }
+
+    fn cubic(points: &[[f64; 3]], knots: Vec<f64>) -> crate::document::NurbsCurve {
+        crate::document::NurbsCurve {
+            order: 4,
+            knots,
+            cvs: points
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2], 1.0])
+                .collect(),
+            rational: false,
+        }
+    }
+
+    /// Reference help (SelClosedCrv): a periodic closed curve is closed, though its
+    /// wrapped control points make the first and last differ.
+    #[test]
+    fn a_periodic_curve_is_closed() {
+        let mut a = four_views();
+        let sq = [
+            [0.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            [4.0, 4.0, 0.0],
+            [0.0, 4.0, 0.0],
+        ];
+        let wrapped = [sq[0], sq[1], sq[2], sq[3], sq[0], sq[1], sq[2]];
+        push_curve(&mut a, 1, cubic(&wrapped, (0..9).map(f64::from).collect()));
+        push_curve(&mut a, 2, cubic(&sq, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]));
+        assert_eq!(sel_names(&mut a, "SelClosedCrv"), vec![0]);
+        assert_eq!(sel_names(&mut a, "SelOpenCrv"), vec![1]);
+    }
+
+    /// Reference help (SelLine): a straight curve of higher degree is a line with up to
+    /// four control points, not with five.
+    #[test]
+    fn a_straight_cubic_is_a_line_up_to_four_points() {
+        let mut a = four_views();
+        let p = |x: f64| [x, 1.0, 0.0];
+        push_curve(
+            &mut a,
+            1,
+            cubic(
+                &[p(0.0), p(1.0), p(2.0), p(3.0)],
+                vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            ),
+        );
+        push_curve(
+            &mut a,
+            2,
+            cubic(
+                &[p(0.0), p(1.0), p(2.0), p(3.0), p(4.0)],
+                vec![0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0],
+            ),
+        );
+        assert_eq!(sel_names(&mut a, "SelLine"), vec![0]);
+        assert_eq!(sel_names(&mut a, "SelPolyline"), Vec::<u32>::new());
+    }
+
+    /// Reference help: the surface filters classify exact shapes by their real topology.
+    /// 0 a planar square (one open plane), 1 a sphere (one closed face), 2 a closed cone
+    /// (two faces).
+    #[cfg(feature = "exact")]
+    #[test]
+    fn exact_shapes_are_classified_by_their_topology() {
+        extern "C" {
+            fn narwhal_geometry_core_kernel_cmds_fixture_v1(
+                kind: u32,
+                size: f64,
+                output: *mut u8,
+                capacity: usize,
+            ) -> i64;
+        }
+        let mut a = four_views();
+        a.ensure_authority().unwrap();
+        for kind in [0, 2, 1] {
+            let call = |o: *mut u8, c: usize| unsafe {
+                narwhal_geometry_core_kernel_cmds_fixture_v1(kind, 0.0, o, c)
+            };
+            let n = call(std::ptr::null_mut(), 0);
+            let mut b = vec![0u8; n as usize];
+            assert_eq!(call(b.as_mut_ptr(), b.len()), n);
+            let g = Geometry::Solid(crate::exact::Source::Master(b));
+            a.history.add(&mut a.scene.doc, g).unwrap();
+        }
+        a.scene.rebuild();
+        a.sync();
+        assert_eq!(sel_names(&mut a, "SelSrf"), vec![0, 1]);
+        assert_eq!(sel_names(&mut a, "SelPolysrf"), vec![2]);
+        assert_eq!(sel_names(&mut a, "SelClosedSrf"), vec![1]);
+        assert_eq!(sel_names(&mut a, "SelOpenSrf"), vec![0]);
+        assert_eq!(sel_names(&mut a, "SelPlanarSrf"), vec![0]);
+        assert_eq!(sel_names(&mut a, "SelClosedPolysrf"), vec![2]);
+        assert_eq!(sel_names(&mut a, "SelOpenPolysrf"), Vec::<u32>::new());
+        // The trim state of an exact face is not read: neither trim filter takes it.
+        assert_eq!(sel_names(&mut a, "SelTrimmedSrf"), Vec::<u32>::new());
+        assert_eq!(sel_names(&mut a, "SelUntrimmedSrf"), Vec::<u32>::new());
+        // EvaluateUVPt on the sphere (r 2 at the origin): its equator a quarter turn
+        // from the seam.
+        a.scene.selected = vec![1];
+        typed(&mut a, "EvaluateUVPt\n0,2,0\n");
+        let said = a.hud.cmd.transcript().last().cloned().unwrap_or_default();
+        assert!(
+            said.starts_with("Surface parameters: u = 1.570796, v = 0.000000")
+                && said.ends_with("Point = (0.000000, 2.000000, 0.000000)"),
+            "{said}"
+        );
+        typed(&mut a, "EvaluateUVPt\nNormalized=Yes\n0,-2,0\n");
+        let said = a.hud.cmd.transcript().last().cloned().unwrap_or_default();
+        assert!(
+            said.starts_with("Surface normalized parameters: u = 0.750000, v = 0.500000"),
+            "{said}"
+        );
+    }
+
     /// Lines 0 (0,0)-(4,0) and 1 (2,3)-(6,3) in the Top view.
     fn two_lines() -> App {
         let mut a = four_views();
@@ -22797,7 +23100,7 @@ mod view_preferences {
         );
 
         let all = a.hud.chrome.as_ref().unwrap().toolbar_tabs()[0].1.len();
-        choose(&mut a, sep + 3, None);
+        choose(&mut a, sep + 5, None);
         assert!(!a.hud.show_unavailable);
         assert_eq!(saved()["show_unavailable"], false);
         let c = a.hud.chrome.as_ref().unwrap();

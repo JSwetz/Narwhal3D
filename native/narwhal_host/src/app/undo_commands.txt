@@ -26,8 +26,8 @@ edit Parabola;0,1,0;0,0,0;3,3,0
 edit Hyperbola;0,0,0;2,0,0;4,2,0
 edit Helix;0,0,0;0,0,5;2,0,0
 edit Spiral;0,0,0;0,0,5;2,0,0;4
-edit MeshBox;0,0,0;2,2,0;2;1;1;1
-edit MeshSphere;0,0,0;2;8;8
+edit MeshBox;XCount=1;YCount=1;ZCount=1;0,0,0;2,2,0;2
+edit MeshSphere;VerticalFaces=8;AroundFaces=8;0,0,0;2
 exact Sphere;0,0,0;2
 exact Cylinder;0,0,0;2;4
 exact Cone;0,0,0;2;4
@@ -196,6 +196,12 @@ edit +Circle1;Hatch; >> +*;HatchScale;2
 edit +Circle1;Hatch; >> +*;HatchBase;1,1,0
 edit +Line1;Block;0,0,0;B1
 edit +Line1;Block;0,0,0;B1 >> +*;ExplodeBlock
+view +Line1;Block;0,0,0;B1 >> SelBlockInstance
+view +Line1;Block;0,0,0;B1 >> SelBlockInstanceNamed;B1
+view +Line1;Block;0,0,0;B1 >> SelMirroredBlocks
+edit +Line1;Block;0,0,0;B1 >> +*;CreateUniqueBlock;
+view +Line1;Block;0,0,0;B1 >> +*;BlockResetScale
+edit +Line1;Block;0,0,0;B1;+Line2;Block;0,0,0;B2 >> +*;ReplaceBlock;BlockDefinitionName;B1
 edit Text;1,1,0;abc >> +*;ScaleTextHeight;2
 edit +Circle1;CenterMark
 edit Text;1,1,0;abc;Esc
@@ -447,7 +453,7 @@ edit Import $DIR/plate.obj >> DupMeshEdge;@1,1.5,0;
 edit Import $DIR/plate.obj >> ExtractMeshFaces;@0.5,0.5,0;
 edit Import $DIR/pair.obj >> SwapMeshEdge;@0.5,0.5,0
 edit Import $DIR/pair.obj >> SplitMeshEdge;@0.5,0.5,0;@0.5,0.5,0;
-edit Import $DIR/plate.obj >> InsertPoint;@0.5,0.4,0
+edit Import $DIR/plate.obj >> InsertPoint;@0.5,0.4,0;
 edit Import $DIR/plate.obj >> PatchSingleFace;@1,1.5,0
 edit Import $DIR/plate.obj >> CollapseMeshVertex;@0,0,0
 edit Import $DIR/pair.obj >> CollapseMeshEdge;@0.5,0,0
@@ -462,7 +468,7 @@ edit Import $DIR/two.obj >> +*;ExtractMeshFacesByEdgeLength;EdgeLength=1.2;Mode=
 edit Import $DIR/two.obj >> +*;SplitDisjointMesh
 edit Import $DIR/pair.obj >> +*;ExtrudeMesh;2
 edit Import $DIR/turned.obj >> +*;MeshRepair
-edit MeshBox;0,3.5,0.5;2,4.5,0.5;1;1;1;1 >> +MeshBox1 *;MeshIntersect
+edit MeshBox;XCount=1;YCount=1;ZCount=1;0,3.5,0.5;2,4.5,0.5;1 >> +MeshBox1 *;MeshIntersect
 edit EvaluatePt;Label=On;Style=Dot;1,2,3; >> +*;ConvertDots
 edit Import $DIR/two.obj >> ExtractMeshPart;@0.5,0.5,0
 edit Import $DIR/turned.obj >> +*;UnifyMeshNormals
@@ -474,6 +480,7 @@ view OptionsExport;$DIR/out.txt
 view SaveAs $DIR/a.3dm
 view Save $DIR/a.3dm
 view SaveAs $DIR/a.3dm >> IncrementalSave
+view SaveAsTemplate $DIR/t.narwhal
 view +Line1;Export $DIR/b.3dm
 view Print $DIR/c.pdf
 edit Line;2,0,0;3,0,0;Circle;0,0,0;2 >> RailRevolve;Line3;Circle2;0,0,0;0,0,9
@@ -487,6 +494,8 @@ view ClippingPlane;0,0,0;4,4,0 >> SelClippingPlane
 view ClippingPlane;0,0,0;4,4,0 >> SelClippingPlaneInViewport
 edit PointLight;1,2,3
 edit DirectionalLight;0,0,10;0,0,0
+edit LinearLight;0,0,0;4,0,0
+edit RectangularLight;0,0,0;4,0,0;4,2,0
 edit Spotlight;0,0,0;3;0,0,4
 view PointLight;1,2,3 >> SelLight
 view Spotlight;0,0,0;3;0,0,4 >> +*;SetViewToSpotlight
@@ -606,7 +615,7 @@ edit +Circle1;CurvatureGraph >> +Circle1;ExtractCurvatureGraph
 view GCon;#Line1;-5.1,-9,0;#Line2;-5,-8.9,0
 edit MeshTorus;0,0,0;3;1
 edit MeshEllipsoid;0,0,0;3,0,0;0,2,0;0,0,1;8;8
-edit MeshTruncatedCone;0,0,0;2;0,0,3;1;4;8
+edit MeshTruncatedCone;VerticalFaces=4;AroundFaces=8;0,0,0;2;0,0,3;1
 edit +Rectangle1;MeshPolyline
 edit +Rectangle1 Point1;MeshPatch;
 exact Box;50,0,0;51,1,0;1 >> MoveUntrimmedFace;#*;50.5,0.5,1;0,0,0;0,0,1
@@ -707,19 +716,22 @@ edit Import $DIR/seam.obj >> +*;MatchMeshEdge;0.02;
 edit TextObject;Ab 8;Height=2;0,0,0
 exact TextObject;B;Output=Solids;0,0,0
 edit +MeshBox1;MeshToNURB
-edit MeshBox;0,3.5,0.5;2,4.5,0.5;1;1;1;1 >> +MeshBox1 *;MeshBooleanUnion
-edit MeshBox;0,3.5,0.5;2,4.5,0.5;1;1;1;1 >> +MeshBox1;MeshBooleanDifference;+*;
-edit MeshBox;0,3.5,0.5;2,4.5,0.5;1;1;1;1 >> +MeshBox1;MeshBooleanIntersection;+*;
+edit MeshBox;XCount=1;YCount=1;ZCount=1;0,3.5,0.5;2,4.5,0.5;1 >> +MeshBox1 *;MeshBooleanUnion
+edit MeshBox;XCount=1;YCount=1;ZCount=1;0,3.5,0.5;2,4.5,0.5;1 >> +MeshBox1;MeshBooleanDifference;+*;
+edit MeshBox;XCount=1;YCount=1;ZCount=1;0,3.5,0.5;2,4.5,0.5;1 >> +MeshBox1;MeshBooleanIntersection;+*;
 edit Import $DIR/seam.obj >> +*;WeldVertices
 edit Import $DIR/seam.obj >> +*;Stitch
-edit MeshBox;0,3.5,0.5;2,4.5,0.5;1;1;1;1 >> +MeshBox1;MeshBooleanSplit;+*;
+edit MeshBox;XCount=1;YCount=1;ZCount=1;0,3.5,0.5;2,4.5,0.5;1 >> +MeshBox1;MeshBooleanSplit;+*;
 edit MeshPlane;29,1,0;33,3,0;Line;31,0,1;31,4,1 >> +MeshPlane1;SplitMeshWithCurve Direction=Z;+*;
 view +MeshBox1;MeshSelfIntersect
 edit +Sheet1;ExtractRenderMesh
+edit +MeshBox1;ShrinkWrap
+edit +MeshBox1;QuadRemesh
+exact +Box1;CreateRegions
 edit +MeshBox1;PolylineOnMesh;0,4,2;1,4.5,1;
-edit MeshPlane;29,1,0;33,3,0;MeshBox;30,0,-1;31,4,-1;2;1;1;1 >> +MeshPlane1;MeshSplit;MeshBox2
-edit =Top;MeshBox;0,0,0;2,2,0;2;1;1;1 >> DrapePt;0,0,0;2,2,0
-edit =Top;MeshBox;0,0,0;2,2,0;2;1;1;1 >> Drape;0,0,0;2,2,0
+edit MeshPlane;29,1,0;33,3,0;MeshBox;XCount=1;YCount=1;ZCount=1;30,0,-1;31,4,-1;2 >> +MeshPlane1;MeshSplit;MeshBox2
+edit =Top;MeshBox;XCount=1;YCount=1;ZCount=1;0,0,0;2,2,0;2 >> DrapePt;0,0,0;2,2,0
+edit =Top;MeshBox;XCount=1;YCount=1;ZCount=1;0,0,0;2,2,0;2 >> Drape;0,0,0;2,2,0
 edit =Top;MeshPlane;29,1,0;33,3,0;Line;30.3,0,7;31.2,4,7 >> +MeshPlane1;MeshSplit;+Line3;
 edit =Top;MeshPlane;29,1,0;33,3,0;Line;30.3,0,7;31.2,4,7 >> +MeshPlane1;MeshTrim;+Line3;;29.5,2,0
 view EditText;Esc
