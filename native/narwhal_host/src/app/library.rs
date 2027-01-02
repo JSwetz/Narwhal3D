@@ -474,8 +474,8 @@ impl App {
     }
 
     /// The file chooser (the installed one in tests, else the desktop's) over `filters`,
-    /// starting in the document's folder (filedialog.start_dir).
-    fn library_choose(
+    /// starting in the folder [`App::chooser_dir`] gives.
+    pub(super) fn library_choose(
         &mut self,
         title: &str,
         open: bool,
@@ -484,11 +484,12 @@ impl App {
         let req = super::file_dialogs::FileRequest {
             title: title.to_string(),
             open,
+            folder: false,
             filters: filters
                 .iter()
                 .map(|(n, e)| (n.to_string(), e.iter().map(|x| x.to_string()).collect()))
                 .collect(),
-            start_dir: super::file_dialogs::start_dir(self.doc_file().as_deref()),
+            start_dir: self.chooser_dir(open),
             file_name: None,
         };
         self.choose(req)

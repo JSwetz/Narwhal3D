@@ -68,6 +68,7 @@ mod import_styles;
 mod input;
 mod layouts;
 mod object_display_mode;
+mod working_folder;
 // SelControlPointRegion (#1935).
 mod one_view;
 mod pane_controls;
@@ -367,6 +368,10 @@ pub struct App {
     pub dialogs: bool,
     /// The file chooser (tests replace it; P-H3).
     pub(crate) file_chooser: FileChooser,
+    /// The desktop's folder chooser (SetWorkingFolder).
+    pub(crate) folder_chooser: FolderChooser,
+    /// SetWorkingFolder (#1946): where the file choosers start, for this session.
+    working_folder: Option<std::path::PathBuf>,
     pub clipboard: Box<dyn Clipboard>,
     /// The Osnap settings (enabled modes, Disable, Project, radius, SnapToLocked).
     pub osnap: narwhal_host_snaps::Settings,
@@ -1582,6 +1587,7 @@ pub const HOST_RUN_COMMANDS: &[&str] = &[
     "BlockResetScale",
     "Hatch",
     "ImportAnnotationStyles",
+    "SetWorkingFolder",
     "LayerStateManager",
     "Layout",
     "Layouts",
@@ -2042,6 +2048,7 @@ pub const HOST_CHROME_KEYS: &[&str] = &[
     // MEASURED ui.py TOOLBAR_UI_ACTIONS: the Cancel button is what Esc does.
     "cancel",
     "incrementalsave",
+    "setworkingfolder",
     "help",
     "options",
     "optionsimport",
@@ -2996,6 +3003,40 @@ pub(crate) fn choose_file(_: bool, _: &str, _: &std::path::Path, _: &[(&str, &[&
     Chosen::Unavailable
 }
 
+/// The desktop's folder chooser, starting in `start`.
+#[cfg(feature = "dialogs")]
+pub(crate) fn choose_folder(title: &str, start: &std::path::Path) -> Chosen {
+    // As in `choose_file`.
+    if cfg!(test) || std::env::var_os("NARWHAL3D_NO_DIALOGS").is_some() {
+        return Chosen::Unavailable;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use narwhal_platform_core::portal;
+        let parent = DIALOG_PARENT.with(|p| *p.borrow());
+        match portal::show_folder_dialog_for(parent, title, &start.to_string_lossy()) {
+            Ok(Some(p)) => Chosen::Path(p.into()),
+            Ok(None) => Chosen::Cancelled,
+            Err(_) => Chosen::Unavailable,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mut d = rfd::FileDialog::new().set_title(title);
+        if start.is_dir() {
+            d = d.set_directory(start);
+        }
+        d.pick_folder().map_or(Chosen::Cancelled, Chosen::Path)
+    }
+}
+
+#[cfg(not(feature = "dialogs"))]
+pub(crate) fn choose_folder(_: &str, _: &std::path::Path) -> Chosen {
+    Chosen::Unavailable
+}
+
+pub(crate) type FolderChooser = fn(&str, &std::path::Path) -> Chosen;
+
 pub(crate) type FileChooser = fn(bool, &str, &std::path::Path, &[(&str, &[&str])]) -> Chosen;
 
 /// Print's file: the save chooser for the chosen printer's format, starting at `start`
@@ -3164,6 +3205,8 @@ impl App {
             seen_revision: 0,
             dialogs: false,
             file_chooser: choose_file,
+            folder_chooser: choose_folder,
+            working_folder: None,
             clipboard: Box::new(MemoryClipboard::default()),
             thumbnail: None,
             // SnapToLocked is off by default, as in the narwhal3d app (osnap.py,
@@ -3963,12 +4006,14 @@ impl App {
                 let name = match word.as_str() {
                     "saveas" => "SaveAs".to_string(),
                     "saveastemplate" => templates::NAME.to_string(),
+                    "setworkingfolder" => working_folder::NAME.to_string(),
                     w => format!("{}{}", w[..1].to_ascii_uppercase(), &w[1..]),
                 };
                 match self.choose_full(req) {
                     Chosen::Path(p) => path = Some(p),
                     // file_commands: "<Command> cancelled".
                     Chosen::Cancelled => return Some(Ok(format!("{name} cancelled"))),
+                    Chosen::Unavailable if word == "setworkingfolder" => {}
                     Chosen::Unavailable => return Some(Ok(typed_hint(&name))),
                 }
             }
@@ -3988,6 +4033,7 @@ impl App {
             "saveastemplate" => self.save_as_template(rest, path),
             "incrementalsave" => self.incremental_save(),
             "saveacopy" => self.save_a_copy(),
+            "setworkingfolder" => self.set_working_folder(path),
             "insert" => match path {
                 Some(p) => self.begin_insert(p),
                 None => Err("Insert: type \"Insert <path>\"".into()),

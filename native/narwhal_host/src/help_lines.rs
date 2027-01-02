@@ -555,6 +555,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("SetPt", "Set chosen X, Y and Z coordinates of objects or control points to those of a picked location."),
     ("SetSnap", "Turn Grid Snap mode on, off, or toggle it."),
     ("SetUserText", "Attach a key/value user string to one selected object."),
+    ("SetWorkingFolder", "Choose the folder in which the Open, Save, Import and Export windows start, until the app closes."),
     ("Shade", "Shade the active viewport until Esc, a click or the next command. Option DisplayMode=<mode>."),
     ("Shear", "Slant selected objects by an angle about an origin (exact)."),
     ("Shell", "Hollow a solid to a wall thickness, removing the picked faces."),

@@ -169,6 +169,7 @@ impl App {
             }
             .into(),
             open,
+            folder: false,
             filters: vec![("Keymaps".into(), vec!["json".into()])],
             start_dir: start_dir(None),
             file_name: (!open).then(|| "keymap.json".into()),

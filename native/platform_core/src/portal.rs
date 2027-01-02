@@ -88,9 +88,17 @@ fn first_path(files: SelectedFiles) -> Result<Option<String>, PortalError> {
 /// The chooser's parent window: its raw window handle and (Wayland) display handle.
 pub type Parent = (RawWindowHandle, Option<RawDisplayHandle>);
 
+/// What a chooser asks for.
+#[derive(Clone, Copy, PartialEq)]
+enum Pick {
+    Open,
+    Save,
+    Folder,
+}
+
 async fn run(
     parent: Option<Parent>,
-    save: bool,
+    pick: Pick,
     title: &str,
     start: &str,
     filters: &[(String, Vec<String>)],
@@ -106,7 +114,7 @@ async fn run(
         Some((w, d)) => WindowIdentifier::from_raw_handle(w, d.as_ref()).await,
         None => None,
     };
-    let request = if save {
+    let request = if pick == Pick::Save {
         SelectedFiles::save_file()
             .identifier(identifier)
             .title(title)
@@ -122,6 +130,7 @@ async fn run(
             .title(title)
             .modal(true)
             .multiple(false)
+            .directory(pick == Pick::Folder)
             .current_folder::<PathBuf>(folder)?
             .filters(filters)
             .send()
@@ -152,7 +161,18 @@ pub fn show_file_dialog_for(
     start: &str,
     filters: &[(String, Vec<String>)],
 ) -> Result<Option<String>, PortalError> {
-    pollster::block_on(run(parent, save, title, start, filters)).map_err(classify)
+    let pick = if save { Pick::Save } else { Pick::Open };
+    pollster::block_on(run(parent, pick, title, start, filters)).map_err(classify)
+}
+
+/// The desktop's folder chooser, starting in the folder `start`; parented and blocking as
+/// [`show_file_dialog_for`].
+pub fn show_folder_dialog_for(
+    parent: Option<Parent>,
+    title: &str,
+    start: &str,
+) -> Result<Option<String>, PortalError> {
+    pollster::block_on(run(parent, Pick::Folder, title, start, &[])).map_err(classify)
 }
 
 #[cfg(test)]

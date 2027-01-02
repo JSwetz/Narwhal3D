@@ -622,6 +622,7 @@ impl Content {
 const NATIVE_MENU_ROWS: &[(&str, &str, &str, &str)] = &[
     ("File", "", "igesexport", "Export IGES..."),
     ("File", "", "saveastemplate", "Save as Template..."),
+    ("File", "", "setworkingfolder", "Set Working Folder..."),
     ("Dimension", "", "setcurrentannotationstyle", "Set Current Annotation Style"),
     ("Edit", "", "repeat", "Repeat Last Command"),
     ("Edit", "", "setlinetype", "Set Linetype"),

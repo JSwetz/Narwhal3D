@@ -117,6 +117,7 @@ impl App {
         FileRequest {
             title: "Save as Template".to_string(),
             open: false,
+            folder: false,
             filters: vec![(
                 "Narwhal 3D Templates".to_string(),
                 vec![PROJECT_EXT.to_string()],

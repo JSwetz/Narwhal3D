@@ -17,6 +17,8 @@ pub struct FileRequest {
     pub title: String,
     /// Open (pick an existing file) or Save (name a destination).
     pub open: bool,
+    /// Pick a folder instead of a file (SetWorkingFolder).
+    pub folder: bool,
     /// `(description, extensions without dots)`, in the order shown.
     pub filters: Vec<(String, Vec<String>)>,
     /// The folder the chooser starts in.
@@ -139,6 +141,10 @@ impl App {
             .collect();
         let filters: Vec<(&str, &[&str])> =
             filters.iter().map(|(n, e)| (*n, e.as_slice())).collect();
+        if req.folder {
+            self.refocus = true;
+            return (self.folder_chooser)(&req.title, &req.start_dir);
+        }
         let start = match &req.file_name {
             Some(n) => req.start_dir.join(n),
             None => req.start_dir.clone(),
@@ -159,15 +165,17 @@ impl App {
     }
 
     /// file_commands._ask_save_path: starts at the document's file, else the name an
-    /// opened interchange file suggested, else `<home>/Untitled.narwhal`.
+    /// opened interchange file suggested, else `Untitled.narwhal` in the working folder or
+    /// the home folder.
     pub(crate) fn save_request(&self, title: &str) -> FileRequest {
         let start = self
             .doc_file()
             .or_else(|| self.history.authority.as_ref()?.suggested.clone())
-            .unwrap_or_else(|| start_dir(None).join("Untitled.narwhal"));
+            .unwrap_or_else(|| self.chooser_dir(false).join("Untitled.narwhal"));
         FileRequest {
             title: title.to_string(),
             open: false,
+            folder: false,
             filters: save_filters(),
             start_dir: start
                 .parent()
@@ -182,8 +190,9 @@ impl App {
         FileRequest {
             title: "Capture View to File".to_string(),
             open: false,
+            folder: false,
             filters: vec![row("PNG Images", &["png"])],
-            start_dir: start_dir(self.doc_file().as_deref()),
+            start_dir: self.chooser_dir(false),
             file_name: Some("View.png".to_string()),
         }
     }
@@ -207,6 +216,7 @@ impl App {
                 vec![row("3DM Models", &["3dm"])],
                 None,
             ),
+            "setworkingfolder" => ("Set Working Folder", true, vec![], None),
             "picture" => ("Picture", true, picture_filters(), None),
             "export" => {
                 // export_commands: <folder>/<document title stem>.3dm
@@ -226,8 +236,9 @@ impl App {
         Some(FileRequest {
             title: title.to_string(),
             open,
+            folder: word == "setworkingfolder",
             filters,
-            start_dir: start_dir(doc.as_deref()),
+            start_dir: self.chooser_dir(open),
             file_name,
         })
     }
