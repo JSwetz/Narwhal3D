@@ -119,6 +119,8 @@ pub(super) const NAMES: &[&str] = &[
     "Spotlight",
     "SetViewToSpotlight",
     "SetSpotlightToView",
+    "EditLightByLooking",
+    "EditLightByHighlight",
 ];
 
 /// MoveHole / CopyHole (`move_hole`): pick the solid, then holes and points.
@@ -1233,6 +1235,7 @@ impl App {
     }
 
     pub(super) fn shapec_end(&mut self, msg: String, changed: bool) -> Changed {
+        self.look_back();
         self.shapec = None;
         self.shapec_layer = None;
         if !msg.is_empty() {
