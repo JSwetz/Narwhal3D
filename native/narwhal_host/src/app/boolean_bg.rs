@@ -63,6 +63,8 @@ pub(super) enum HostCmd {
     Boss,
     Contour,
     Section,
+    /// ClippingSections (`clip_sections`).
+    ClippingSections,
     MoveHole,
     CopyHole,
     MirrorHole,
@@ -100,6 +102,7 @@ impl HostCmd {
             HostCmd::Boss => "Boss",
             HostCmd::Contour => "Contour",
             HostCmd::Section => "Section",
+            HostCmd::ClippingSections => super::clip_sections::NAME,
             HostCmd::MoveHole => "MoveHole",
             HostCmd::CopyHole => "CopyHole",
             HostCmd::MirrorHole => "MirrorHole",
@@ -679,7 +682,7 @@ impl App {
             | HostCmd::NetworkSrf
             | HostCmd::Patch
             | HostCmd::ExtrudeCrvAlongCrv => self.shapec_finish(msg),
-            HostCmd::Contour | HostCmd::Section => self.exc_finish(msg),
+            HostCmd::Contour | HostCmd::Section | HostCmd::ClippingSections => self.exc_finish(msg),
             HostCmd::MergeEdge | HostCmd::JoinEdge | HostCmd::EdgeContinuity => {
                 self.exc_finish(msg)
             }
@@ -748,10 +751,13 @@ impl App {
                 | HostCmd::ExtrudeCrvAlongCrv,
                 Err(e),
             ) => self.shapec_hole_publish(Err(e), Vec::new(), None),
-            (HostCmd::Contour | HostCmd::Section, Ok(Outcome::Contour(m))) => {
-                self.contour_publish(Ok(m))
+            (
+                HostCmd::Contour | HostCmd::Section | HostCmd::ClippingSections,
+                Ok(Outcome::Contour(m)),
+            ) => self.contour_publish(Ok(m)),
+            (HostCmd::Contour | HostCmd::Section | HostCmd::ClippingSections, Err(e)) => {
+                self.contour_publish(Err(e))
             }
-            (HostCmd::Contour | HostCmd::Section, Err(e)) => self.contour_publish(Err(e)),
             (HostCmd::MergeEdge, Ok(Outcome::Replacement(made))) => {
                 self.merge_edge_publish(Ok(*made))
             }

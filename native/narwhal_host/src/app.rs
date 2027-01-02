@@ -123,6 +123,8 @@ mod split_refit;
 mod splop;
 mod thickness;
 // FilletEdge FromTwoPoints (#1704).
+// ClippingSections (#98).
+mod clip_sections;
 mod cliplight;
 mod face_colors;
 mod face_split_merge;
@@ -1416,6 +1418,8 @@ pub const HOST_RUN_COMMANDS: &[&str] = &[
     // PointCloudContour (#1930): `pc_contour`.
     "PointCloudContour",
     "Section",
+    // ClippingSections (#98): `clip_sections`.
+    "ClippingSections",
     "MergeEdge",
     "JoinEdge",
     // RemoveEdge, MergeAllEdges, ExtractPipedCurve, ConnectSrf (#1701, #1702, #1696, #1694):
@@ -2175,6 +2179,7 @@ pub const HOST_DISPATCH_KEYS: &[&str] = &[
     "contour",
     "pointcloudcontour",
     "section",
+    "clippingsections",
     "mergeedge",
     // JoinEdge (#1545): `join_edge`.
     "joinedge",

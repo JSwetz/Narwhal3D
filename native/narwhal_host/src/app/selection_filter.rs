@@ -136,6 +136,10 @@ impl App {
         {
             return false;
         }
+        // ClippingSections' prompt takes only clipping planes.
+        if !self.clip_sections_admits(k) {
+            return false;
+        }
         match (self.sel_type_filter, self.scene.doc.objects.get(k)) {
             (Some(mask), Some(o)) => {
                 let class = (self.history.authority.as_ref())

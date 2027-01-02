@@ -838,6 +838,7 @@ const NATIVE_MENU_ROWS: &[(&str, &str, &str, &str)] = &[
     ("Surface", "Surface Edit Tools", "refittrim", "Refit Trim"),
     ("Tools", "Clipping Planes", "clippingplane", "Clipping Plane"),
     ("Tools", "Clipping Planes", "disableclippingplane", "Disable Clipping Plane"),
+    ("Tools", "Clipping Planes", "clippingsections", "Clipping Sections"),
     ("Edit", "Select", "selclippingplane", "Select Clipping Planes"),
     (
         "Edit",

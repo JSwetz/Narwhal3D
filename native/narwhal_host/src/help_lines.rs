@@ -559,6 +559,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("ShrinkTrimmedSrfToEdge", "Cut the surfaces under trimmed faces back to their trims in U, V or both."),
     ("SolidPtOn", "Show the corners of a solid with planar faces as grips; moving them rebuilds its faces exactly."),
     ("ClippingPlane", "Add a clipping plane: a rectangle that hides what is in front of it in chosen viewports (Viewports=All|Active|names; 3Point, EdgeMidpoint, Vertical or Center draw it differently). Display only; geometry is never cut."),
+    ("ClippingSections", "Turn the cuts of clipping planes into curves and points, joined where they meet."),
     ("DisableClippingPlane", "Turn the selected clipping planes off; they stop clipping."),
     ("SelClippingPlane", "Select every clipping plane."),
     ("SelClippingPlaneInViewport", "Select the clipping planes that clip the active viewport."),

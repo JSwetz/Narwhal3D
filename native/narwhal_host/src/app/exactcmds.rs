@@ -54,6 +54,8 @@ pub(super) enum Kind {
     // PointCloudContour (#1930): `pc_contour`.
     PointCloudContour,
     Section,
+    // ClippingSections (#98): `clip_sections`.
+    ClippingSections,
     MergeEdge,
     JoinEdge,
     RebuildEdges,
@@ -94,6 +96,7 @@ const NAMES: &[(&str, Kind)] = &[
     ("Contour", Kind::Contour),
     ("PointCloudContour", Kind::PointCloudContour),
     ("Section", Kind::Section),
+    (super::clip_sections::NAME, Kind::ClippingSections),
     ("MergeEdge", Kind::MergeEdge),
     ("JoinEdge", Kind::JoinEdge),
     ("RebuildEdges", Kind::RebuildEdges),
@@ -239,11 +242,11 @@ pub(super) enum Step {
 #[derive(Clone, Copy, Default)]
 pub(super) struct SectionOpts {
     /// ByInputObject: each result takes its input object's layer and properties.
-    by_input: bool,
+    pub(super) by_input: bool,
     /// Output=CurvesOnly. OURS: no object here carries a section style, so Output=All
     /// makes no hatches either and both give curves and points (help: hatches come
     /// only from a section style).
-    curves_only: bool,
+    pub(super) curves_only: bool,
     /// One new group per section plane.
     group: bool,
 }
@@ -252,7 +255,7 @@ pub(super) struct SectionOpts {
 /// to `sec`; a bare name toggles. `group_word` is the command's own grouping option
 /// (MEASURED help: Section `GroupObjectsBySectionPlane`, Contour
 /// `GroupObjectsByContourPlane`). None: `opt` is not one of these options.
-fn section_option(
+pub(super) fn section_option(
     sec: &mut SectionOpts,
     opt: &str,
     val: Option<&str>,
@@ -293,10 +296,10 @@ fn section_option(
 
 /// The display name of a grouping option word.
 fn group_name(word: &str) -> &'static str {
-    if word == CONTOUR_GROUP {
-        "GroupObjectsByContourPlane"
-    } else {
-        "GroupObjectsBySectionPlane"
+    match word {
+        CONTOUR_GROUP => "GroupObjectsByContourPlane",
+        CLIP_GROUP => "GroupObjectsByClippingPlane",
+        _ => "GroupObjectsBySectionPlane",
     }
 }
 
@@ -304,9 +307,11 @@ fn group_name(word: &str) -> &'static str {
 const CONTOUR_GROUP: &str = "groupobjectsbycontourplane";
 /// Section's grouping option, lower-cased.
 const SECTION_GROUP: &str = "groupobjectsbysectionplane";
+/// ClippingSections' grouping option, lower-cased.
+pub(super) const CLIP_GROUP: &str = "groupobjectsbyclippingplane";
 
 /// The output options as the prompt shows them.
-fn section_opts_text(sec: SectionOpts, group_word: &str) -> String {
+pub(super) fn section_opts_text(sec: SectionOpts, group_word: &str) -> String {
     format!(
         "AssignProperties={}  Output={}  {}={}",
         if sec.by_input {
@@ -339,8 +344,8 @@ pub(super) struct Running {
     lines: Vec<(P3, P3, P3)>,
     /// Section: ExtendSection.
     extend: bool,
-    /// Section: AssignProperties, Output and GroupObjectsBySectionPlane.
-    sec: SectionOpts,
+    /// Section, ClippingSections: AssignProperties, Output and the grouping option.
+    pub(super) sec: SectionOpts,
     pub(super) copy: bool,
     /// FoldFace: both faces at the same angle (MEASURED option Symmetrical).
     pub(super) symmetrical: bool,
@@ -606,6 +611,8 @@ impl App {
             Kind::JoinEdge => return Some(self.join_edge_start(r)),
             // NEW (#1560): preselected edges are the first ones.
             Kind::EdgeContinuity => return Some(self.edge_continuity_start(r)),
+            // NEW (#98): selected clipping planes stay selected, Enter cuts.
+            Kind::ClippingSections => r.step = Step::Objects,
             Kind::Contour | Kind::Section | Kind::PointCloudContour => {
                 let ids = self.selected_ids();
                 if !ids.is_empty() {
@@ -690,6 +697,7 @@ impl App {
             Step::OtherEdge | Step::EdgeShown => return None,
             Step::Edges if r.edges.is_empty() => "Select edge to merge:".into(),
             Step::Edges => "Select adjacent edge to merge:".into(),
+            Step::Objects if r.kind == Kind::ClippingSections => super::clip_sections::prompt(r),
             Step::Objects if r.kind == Kind::Section => {
                 "Select objects for section creation. Press Enter when done:".into()
             }
@@ -1079,6 +1087,9 @@ impl App {
                 if r.kind == Kind::Silhouette {
                     return self.silhouette_input(text);
                 }
+                if r.kind == Kind::ClippingSections {
+                    return self.clip_sections_input(text);
+                }
                 let name = r.kind.name();
                 if !text.is_empty() {
                     return self.exc_say(format!(
@@ -1341,9 +1352,14 @@ impl App {
     }
 
     /// Runs Contour or Section's planes (a worker in a live session, else inline).
-    fn sections_run(&mut self, ids: &[hd::Id], cut: Planes, opts: SectionOpts) -> Changed {
+    pub(super) fn sections_run(
+        &mut self,
+        ids: &[hd::Id],
+        cut: Planes,
+        opts: SectionOpts,
+    ) -> Changed {
         let input = self.contour_input(ids);
-        let name = cut.name();
+        let (name, kind) = (cut.name(), cut.kind());
         let ids = ids.to_vec();
         let made = move || {
             sections_made(input, cut, opts.by_input).map(|mut m| {
@@ -1354,10 +1370,10 @@ impl App {
         };
         if self.host_job_allowed() {
             let job = Box::new(move || made().map(super::boolean_bg::Outcome::Contour));
-            let cmd = if name == "Section" {
-                super::boolean_bg::HostCmd::Section
-            } else {
-                super::boolean_bg::HostCmd::Contour
+            let cmd = match kind {
+                Cut::Section => super::boolean_bg::HostCmd::Section,
+                Cut::Clips => super::boolean_bg::HostCmd::ClippingSections,
+                Cut::Contour => super::boolean_bg::HostCmd::Contour,
             };
             if self.spawn_job(job, super::boolean_bg::Commit::Host(cmd)) {
                 self.hud.cmd.message(format!(
@@ -1611,6 +1627,16 @@ pub(super) enum Planes {
         lines: Vec<(P3, P3, P3)>,
         extend: bool,
     },
+    /// ClippingSections: the clipping planes, each with its own cuts and objects.
+    Clips(Vec<super::clip_sections::Clip>),
+}
+
+/// The command a cut belongs to.
+#[derive(Clone, Copy, PartialEq)]
+enum Cut {
+    Contour,
+    Section,
+    Clips,
 }
 
 impl Planes {
@@ -1618,6 +1644,32 @@ impl Planes {
         match self {
             Planes::Family { .. } => "Contour",
             Planes::Lines { .. } => "Section",
+            Planes::Clips(_) => super::clip_sections::NAME,
+        }
+    }
+
+    fn kind(&self) -> Cut {
+        match self {
+            Planes::Family { .. } => Cut::Contour,
+            Planes::Lines { .. } => Cut::Section,
+            Planes::Clips(_) => Cut::Clips,
+        }
+    }
+
+    /// The clipping plane that each of [`Planes::faces`] belongs to (none: not clips).
+    fn owners(&self) -> Vec<usize> {
+        match self {
+            Planes::Clips(clips) => (clips.iter().enumerate())
+                .flat_map(|(k, c)| std::iter::repeat_n(k, c.cuts.len()))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn clip(&self, k: usize) -> Option<&super::clip_sections::Clip> {
+        match self {
+            Planes::Clips(clips) => clips.get(k),
+            _ => None,
         }
     }
 
@@ -1672,6 +1724,14 @@ impl Planes {
                     (a, n, face)
                 })
                 .collect()),
+            Planes::Clips(clips) => Ok(clips
+                .iter()
+                .flat_map(|c| &c.cuts)
+                .map(|&(o, n)| {
+                    let c = along(mid, n, -dot(sub(mid, o), n));
+                    (o, n, plane_recipe(c, n, diag))
+                })
+                .collect()),
         }
     }
 }
@@ -1681,7 +1741,7 @@ fn sections_made(
     cut: Planes,
     by_input: bool,
 ) -> Result<ContourMade, String> {
-    let name = cut.name();
+    let (name, kind) = (cut.name(), cut.kind());
     let mut shapes: Vec<(String, Value, [f64; 6], usize)> = Vec::new();
     let mut curves: Vec<(String, NurbsCurve, [f64; 6], usize)> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
@@ -1705,10 +1765,9 @@ fn sections_made(
         }
     }
     if shapes.is_empty() && curves.is_empty() {
-        let mut m = if name == "Section" {
-            "nothing to section".to_string()
-        } else {
-            "nothing to contour".to_string()
+        let mut m = match kind {
+            Cut::Contour => "nothing to contour".to_string(),
+            _ => "nothing to section".to_string(),
         };
         if !skipped.is_empty() {
             m += &format!(" ({})", skipped.join(", "));
@@ -1728,17 +1787,26 @@ fn sections_made(
     let lo = [0, 1, 2].map(|i| all.iter().map(|b| b[i]).fold(f64::INFINITY, f64::min));
     let hi = [3, 4, 5].map(|i| all.iter().map(|b| b[i]).fold(f64::NEG_INFINITY, f64::max));
     let diag = dot(sub(hi, lo), sub(hi, lo)).sqrt().max(1.0);
-    for (o, n, plane) in cut.faces(lo, hi)? {
-        let k_plane = planes;
-        planes += 1;
+    let owners = cut.owners();
+    // ClippingSections: what each clipping plane cut, as (clipping plane, input).
+    let mut hit: Vec<(usize, usize)> = Vec::new();
+    for (k, (o, n, plane)) in cut.faces(lo, hi)?.into_iter().enumerate() {
+        let k_plane = owners.get(k).copied().unwrap_or(k);
+        let clip = cut.clip(k_plane);
+        let spared = |src: usize| clip.is_some_and(|c| !c.applies[src]);
+        planes = k_plane + 1;
         let mut here = Vec::new();
         for (nm, s, b, src) in &shapes {
             let (s0, s1) = span([b[0], b[1], b[2]], [b[3], b[4], b[5]], o, n);
             let eps = 1e-9 * diag;
-            if s0 > eps || s1 < -eps {
+            if s0 > eps || s1 < -eps || spared(*src) {
                 continue;
             }
-            match super::intersect::surface_surface(s, &plane) {
+            let cs = super::intersect::surface_surface(s, &plane);
+            if matches!(&cs, Ok(cs) if !cs.is_empty()) {
+                hit.push((k_plane, *src));
+            }
+            match cs {
                 Ok(cs) if by_input => {
                     if !cs.is_empty() {
                         pieces.push((k_plane, *src, cs));
@@ -1752,17 +1820,25 @@ fn sections_made(
             pieces.push((k_plane, usize::MAX, here));
         }
         for (nm, c, _, src) in &curves {
+            if spared(*src) {
+                continue;
+            }
             let profile = super::curve_profile(c);
             match super::intersect::curve_shape(&profile, &plane) {
                 Ok((_, edges)) if edges > 0 => notes.push(format!(
                     "{nm} lies in a {} plane -- an overlap curve is not implemented yet",
-                    if name == "Section" {
-                        "section"
-                    } else {
-                        "contour"
+                    match kind {
+                        Cut::Contour => "contour",
+                        Cut::Section => "section",
+                        Cut::Clips => "clipping",
                     }
                 )),
-                Ok((hits, _)) => points.extend(hits.into_iter().map(|h| (h, k_plane, *src))),
+                Ok((hits, _)) => {
+                    if !hits.is_empty() {
+                        hit.push((k_plane, *src));
+                    }
+                    points.extend(hits.into_iter().map(|h| (h, k_plane, *src)))
+                }
                 Err(e) => notes.push(format!("{nm}: {e}")),
             }
         }
@@ -1795,6 +1871,9 @@ fn sections_made(
             archives.extend(archive);
         }
     }
+    if let Planes::Clips(clips) = &cut {
+        notes.extend(super::clip_sections::notes(clips, &hit));
+    }
     let mut tail = String::new();
     if !skipped.is_empty() {
         notes.push(format!("skipped {}", skipped.join(", ")));
@@ -1803,11 +1882,11 @@ fn sections_made(
         tail = format!(" ({})", notes.join("; "));
     }
     let report = if archives.is_empty() {
-        if name == "Section" {
-            format!("Section: no sections found on {planes} plane(s){tail}")
-        } else {
-            format!("Contour: no contours found on {planes} plane(s){tail}")
-        }
+        let what = match kind {
+            Cut::Contour => "contours",
+            _ => "sections",
+        };
+        format!("{name}: no {what} found on {planes} plane(s){tail}")
     } else {
         format!(
             "{name}: created {curve_count} curve(s) and {} point(s) on {planes} plane(s){tail}",
