@@ -420,6 +420,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("FitSrf", "Refit untrimmed surfaces within a tolerance with fewer control points; reports the measured largest deviation."),
     ("Heightfield", "Make a surface (or points) from a PNG or JPEG image: choose the file, pick two corners (the image's aspect) or type Corner1=/Corner2=; control-point heights are the grey values times Height, exactly."),
     ("SetSurfaceTangent", "Set the cross-boundary tangent of an untrimmed surface edge: pick the edge, a base point and a direction point (or type Edge=U0|U1|V0|V1 Direction=x,y,z); the edge itself stays exactly."),
+    ("ComputeVertexColors", "Give each vertex of meshes the colour their image texture has at its texture coordinates."),
     ("RebuildMeshNormals", "Recompute the face and vertex normals of meshes from their faces."),
     ("OrientCameraToSrf", "Aim the active view along a surface's exact normal at a picked point. Options Flip, SetConstructionPlane."),
     ("RebuildMesh", "Strip texture coordinates and vertex colours from meshes and recompute normals. Options PreserveTextureCoordinates, PreserveVertexColors."),

@@ -96,6 +96,7 @@ mod curv_graph;
 mod cut_plane;
 mod display_cmds;
 mod draft_angle;
+mod vertex_colors;
 // EMap / EMapOff (#1820).
 mod emap;
 // PlaceHole (#1908): `step_cmds`, `place_hole`.
@@ -1591,6 +1592,8 @@ pub const HOST_RUN_COMMANDS: &[&str] = &[
     "CullDegenerateMeshFaces",
     "RebuildMeshNormals",
     "RebuildMesh",
+    // ComputeVertexColors (#1948): `vertex_colors`.
+    "ComputeVertexColors",
     // Face colours (#1795): `face_colors`.
     "RemovePerFaceColors",
     "TriangulateMesh",
@@ -2086,6 +2089,8 @@ pub const HOST_DISPATCH_KEYS: &[&str] = &[
     "culldegeneratemeshfaces",
     "rebuildmeshnormals",
     "rebuildmesh",
+    // ComputeVertexColors (#1948): `vertex_colors`.
+    "computevertexcolors",
     "removeperfacecolors",
     "dupmeshedge",
     "extractmeshfaces",

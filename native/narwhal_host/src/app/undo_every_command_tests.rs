@@ -188,7 +188,8 @@ fn files(wanted: bool) -> Files {
     }
     let styles = dir.join("styles.3dm");
     narwhal_host_document::testing::write_styles_fixture(&styles, false).ok();
-    // A square with texture coordinates, which no command of the app makes.
+    let png = crate::document::encode_png(40, 20, &rgba).unwrap();
+    // A square with texture coordinates and an image, which no command of the app makes.
     let corners = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
     let square = hd::build::mesh(&corners.map(|[x, y]| [x, y, 0.]), &[[0, 1, 2, 3]]).unwrap();
     let mut doc = hd::Document::new().unwrap();
@@ -196,11 +197,12 @@ fn files(wanted: bool) -> Files {
     let square = hd::testing::mesh_set_texture(&square, &corners).unwrap();
     let mut object = doc.new_object(square, layer).unwrap();
     object.attributes.name = "Textured".into();
+    let square = object.id;
     let mut t = doc.begin("Test");
     t.add_object(object).unwrap();
+    hd::testing::texture_object(&mut t, square, "block.png", &png).unwrap();
     assert!(t.commit());
     doc.save_3dm_copy(&dir.join("textured.3dm")).unwrap();
-    let png = crate::document::encode_png(40, 20, &rgba).unwrap();
     std::fs::write(dir.join("block.png"), png).unwrap();
     Files(dir.to_string_lossy().replace('\\', "/"))
 }

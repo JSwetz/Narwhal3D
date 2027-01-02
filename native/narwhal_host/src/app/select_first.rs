@@ -56,6 +56,11 @@ pub(super) const SELECT_FIRST: &[(&str, &str)] = &[
         "RebuildMeshNormals",
         "Select mesh objects to rebuild normals:",
     ),
+    // OURS prompt (#1948).
+    (
+        "ComputeVertexColors",
+        "Select meshes to colour from their image texture:",
+    ),
     // OURS prompt (#1591).
     ("RebuildMesh", "Select mesh objects to rebuild:"),
     // OURS prompt (#1795).

@@ -189,6 +189,11 @@ mod sys {
             path: *const c_char,
             error: *mut *mut c_char,
         ) -> c_int;
+        pub fn nhd_testing_place_textures(
+            path: *const c_char,
+            how: u32,
+            error: *mut *mut c_char,
+        ) -> c_int;
         pub fn nhd_testing_view_table(
             path: *const c_char,
             size: *mut usize,
@@ -1554,6 +1559,14 @@ mod imp {
             _ => Err(unsafe { take_error(error) }),
         }
     }
+    pub fn place_textures(path: &Path, how: u32) -> Result<(), Error> {
+        let p = cpath(path)?;
+        let mut error: *mut c_char = std::ptr::null_mut();
+        match locked(|| unsafe { sys::nhd_testing_place_textures(p.as_ptr(), how, &mut error) }) {
+            0 => Ok(()),
+            _ => Err(unsafe { take_error(error) }),
+        }
+    }
     pub fn view_table(path: &Path) -> Result<Vec<u8>, Error> {
         let p = cpath(path)?;
         call!(nhd_testing_view_table(p.as_ptr()))
@@ -1947,6 +1960,9 @@ mod imp {
         no()
     }
     pub fn write_layout_fixture(_: &Path) -> Result<(), Error> {
+        no()
+    }
+    pub fn place_textures(_: &Path, _: u32) -> Result<(), Error> {
         no()
     }
     pub fn view_table(_: &Path) -> Result<Vec<u8>, Error> {

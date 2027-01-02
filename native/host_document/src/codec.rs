@@ -433,6 +433,7 @@ pub(crate) fn parse_export(bytes: &[u8]) -> Result<Export> {
         dim_styles: (0..r.u32()?).map(|_| r.id()).collect::<Result<_>>()?,
         hatch_patterns: (0..r.u32()?).map(|_| r.id()).collect::<Result<_>>()?,
         embedded: (0..r.u32()?).map(|_| r.str()).collect::<Result<_>>()?,
+        placed_textures: (0..r.u32()?).map(|_| r.id()).collect::<Result<_>>()?,
     };
     if r.at != bytes.len() {
         return Err(Error::new("native document export has trailing bytes"));

@@ -345,6 +345,18 @@ void put_held(Out& o, const ONX_Model& m) {
     });
     o.u32(static_cast<uint32_t>(files.size()));
     for (const ON_wString& name : files) o.str(name);
+    // materials whose bitmap texture is not simply repeated as it is
+    std::vector<ON_UUID> placed;
+    each(ON_ModelComponent::Type::RenderMaterial, [&](const ON_ModelComponent& c) {
+        const ON_Material* mat = ON_Material::Cast(&c);
+        const int i = mat->FindTexture(nullptr, ON_Texture::TYPE::bitmap_texture);
+        if (i < 0) return;
+        const ON_Texture& t = mat->m_textures[i];
+        const auto repeat = ON_Texture::WRAP::repeat_wrap;
+        if (!t.m_bOn || !t.m_uvw.IsIdentity() || t.m_wrapu != repeat || t.m_wrapv != repeat) placed.push_back(c.Id());
+    });
+    o.u32(static_cast<uint32_t>(placed.size()));
+    for (const ON_UUID& id : placed) o.id(id);
 }
 
 void put_attributes(Out& o, const ON_3dmObjectAttributes& a, const ONX_Model& m) {
@@ -2704,6 +2716,28 @@ int nhd_testing_write_layout_fixture(const char* path, char** error) {
         model.AddManagedModelGeometryComponent(new ON_LineCurve(ON_3dPoint(0, 0, 0), ON_3dPoint(9, 0, 0)), a, false);
         ON_TextLog log;
         if (!model.Write(ON_wString(path), archive_3dm_version, &log)) throw std::runtime_error("write");
+    });
+}
+
+// Test support: the .3dm with every bitmap texture changed: 0 moved, 1 clamped, 2 off,
+// 3 named with another folder, 4 named after another file.
+int nhd_testing_place_textures(const char* path, uint32_t how, char** error) {
+    return guard(error, [&] {
+        ONX_Model m;
+        if (!m.Read(ON_wString(path), nullptr)) throw std::runtime_error("read");
+        ONX_ModelComponentIterator it(m, ON_ModelComponent::Type::RenderMaterial);
+        for (const ON_ModelComponent* c = it.FirstComponent(); c; c = it.NextComponent()) {
+            auto* mat = const_cast<ON_Material*>(ON_Material::Cast(c));
+            for (int i = 0; i < mat->m_textures.Count(); ++i) {
+                ON_Texture& t = mat->m_textures[i];
+                if (how == 0) t.m_uvw = ON_Xform::TranslationTransformation(ON_3dVector(0.25, 0, 0));
+                if (how == 1) t.m_wrapv = ON_Texture::WRAP::clamp_wrap;
+                if (how == 2) t.m_bOn = false;
+                if (how == 3) t.m_image_file_reference.SetFullPath(L"/elsewhere/brick.png", false);
+                if (how == 4) t.m_image_file_reference.SetFullPath(L"/elsewhere/other.png", false);
+            }
+        }
+        if (!m.Write(ON_wString(path), archive_3dm_version, nullptr)) throw std::runtime_error("write");
     });
 }
 

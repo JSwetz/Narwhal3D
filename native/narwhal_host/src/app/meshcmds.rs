@@ -28,6 +28,7 @@ impl App {
             "UnifyMeshNormals",
             "CullDegenerateMeshFaces",
             "RebuildMeshNormals",
+            super::vertex_colors::NAME,
         ]
         .into_iter()
         .find(|n| n.eq_ignore_ascii_case(word))?;
@@ -35,7 +36,8 @@ impl App {
         let result = match name {
             "UnifyMeshNormals" => self.unify_mesh_normals(),
             "CullDegenerateMeshFaces" => self.edit_meshes(name, Self::culled_mesh),
-            _ => self.edit_meshes(name, Self::rebuilt_normals),
+            "RebuildMeshNormals" => self.edit_meshes(name, Self::rebuilt_normals),
+            _ => self.edit_meshes(name, Self::colored_mesh),
         };
         let (message, changed) = match result {
             Ok((lines, changed)) => (lines.join("\n"), changed),

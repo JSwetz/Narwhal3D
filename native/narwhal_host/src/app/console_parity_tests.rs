@@ -221,6 +221,7 @@ fn selection_commands_prompt_for_objects_then_run() {
             | "CullDegenerateMeshFaces"
             | "RebuildMeshNormals"
             | "RebuildMesh"
+            | "ComputeVertexColors"
             | "TriangulateMesh"
             | "SplitDisjointMesh" => "'Line1' is not a mesh; not changed",
             "ShrinkTrimmedSrf" | "ShrinkTrimmedSrfToEdge" => {

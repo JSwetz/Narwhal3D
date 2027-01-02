@@ -569,6 +569,17 @@ pub struct EmbeddedFile {
     pub bytes: Arc<[u8]>,
 }
 
+/// An object's image texture ([`Document::texture_image`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextureImage<'a> {
+    /// The image's file name as the material has it.
+    pub name: &'a str,
+    /// The image, when it is embedded in the document.
+    pub bytes: Option<&'a [u8]>,
+    /// The file moves, turns, scales, clamps or switches off the texture.
+    pub placed: bool,
+}
+
 /// What the opened file uses in ways the document's own tables do not show (a centre
 /// mark's style, a section style's hatch pattern, a bump map's image ...): Purge keeps
 /// these. Read once at open, so they stay kept until the file is opened again.
@@ -578,6 +589,8 @@ pub(crate) struct Held {
     pub hatch_patterns: std::collections::HashSet<Id>,
     /// Embedded files, by name.
     pub embedded: std::collections::HashSet<String>,
+    /// Materials whose bitmap texture is not simply repeated as it is (`TextureImage`).
+    pub placed_textures: std::collections::HashSet<Id>,
 }
 
 /// What `Transaction::purge` deleted.
@@ -1934,6 +1947,32 @@ impl Document {
         Ok(self
             .embedded_file(&m.texture)
             .map(|e| (m.texture.as_str(), &*e.bytes)))
+    }
+
+    /// The bitmap texture of an object's render material (None: no material or texture). The
+    /// embedded image is found by the texture's file name, or by that name without its
+    /// folder and case when only one embedded file fits. Additive (ComputeVertexColors).
+    pub fn texture_image(&self, id: Id) -> Result<Option<TextureImage<'_>>> {
+        let material = self.object_material(id, None)?;
+        let Some(m) = material.filter(|m| !m.texture.is_empty()) else {
+            return Ok(None);
+        };
+        let short = |path: &str| {
+            let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            name.to_lowercase()
+        };
+        let wanted = short(&m.texture);
+        let mut alike = self.embedded.iter().filter(|e| short(&e.name) == wanted);
+        let alike = match (alike.next(), alike.next()) {
+            (Some(one), None) => Some(one),
+            _ => None,
+        };
+        let file = self.embedded_file(&m.texture).or(alike);
+        Ok(Some(TextureImage {
+            name: &m.texture,
+            bytes: file.map(|e| &*e.bytes),
+            placed: self.held.placed_textures.contains(&m.id),
+        }))
     }
 
     /// A new block instance of `definition` placed by row-major `xform` (the reference application's Insert);
@@ -3908,6 +3947,27 @@ pub mod testing {
     /// Layout pages' fixture: Sheet A with a line on it, Sheet B, and a model viewport Top.
     pub fn write_layout_fixture(path: &Path) -> Result<()> {
         ffi::write_layout_fixture(path)
+    }
+    /// Gives object `id` a material of its own with the embedded image `name`, as Picture
+    /// makes one.
+    pub fn texture_object(
+        t: &mut super::Transaction,
+        id: super::Id,
+        name: &str,
+        image: &[u8],
+    ) -> Result<()> {
+        let (x, y) = ([1., 0., 0.], [0., 1., 0.]);
+        let layer = t.document().current_layer();
+        let picture = t.add_picture([0.; 3], x, y, name, image, layer)?;
+        let material = t.document().object_material(picture, None)?;
+        let material = material.expect("a picture has one").id;
+        t.set_object_material(id, 1, material)?;
+        t.delete_object(picture)
+    }
+    /// Changes every bitmap texture of a `.3dm`: 0 moved, 1 clamped, 2 switched off,
+    /// 3 named with another folder and in small letters, 4 named after another file.
+    pub fn place_textures(path: &Path, how: u32) -> Result<()> {
+        ffi::place_textures(path, how)
     }
     /// The viewport table of a `.3dm`, one view a line: "model Top" or a page in words.
     pub fn view_table(path: &Path) -> Result<Vec<String>> {
