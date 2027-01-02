@@ -567,6 +567,7 @@ edit +Pipe1;DivideAlongCreases;SplitAtTangents=Yes;
 edit =Top;+MeshBox1;MeshOutline
 exact-view EdgeContinuity;@0.5,-3,3;;
 edit +Sheet1;Smash
+exact Sphere;50,50,0;2 >> +*;Squish;
 exact +Circle1;PlanarSrf >> +*;DupEdge
 exact +Circle1;PlanarSrf >> +*;DupBorder
 edit +Sheet1;CurveThroughSrfControlPt;0,10,0

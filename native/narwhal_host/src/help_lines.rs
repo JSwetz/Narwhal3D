@@ -583,6 +583,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("Silhouette", "Create exact outline curves of surfaces and polysurfaces for the active view."),
     ("SimplifyCrv", "Replace curve pieces that are truly lines or arcs with exact lines and arcs."),
     ("Slab", "Make a solid slab of a typed width and height beside a line or polyline (mitred corners)."),
+    ("Squish", "Lay a surface, polysurface or open mesh flat with its area kept: exactly where it unrolls, else approximately with the distortion reported."),
     ("Smash", "Lay a surface flat: planar faces exactly, a curved untrimmed surface approximately with its distortion reported."),
     ("Snap", "Toggle Grid Snap mode."),
     ("SnapSize", "Set Grid Snap spacing in model units."),

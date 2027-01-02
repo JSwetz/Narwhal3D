@@ -127,7 +127,7 @@ fn edges(s: &NurbsSurface) -> Vec<(Edge, Vec<P3>)> {
 /// A trimmed single face whose one outer loop is the surface's natural rectangular
 /// boundary (PlanarSrf/Plane faces): extending the underlying surface keeps the shape,
 /// so the extended face is stored untrimmed.
-fn rectangular_trim(face: &Face) -> bool {
+pub(super) fn rectangular_trim(face: &Face) -> bool {
     if !face.inner_loops.is_empty() || face.uv_loops.len() != 1 {
         return false;
     }

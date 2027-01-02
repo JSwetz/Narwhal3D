@@ -218,6 +218,7 @@ mod simplify_crv;
 mod snap_cache_tests;
 mod solid_cmds;
 mod split_tangents;
+mod squish;
 mod srf_blend;
 mod srf_edges;
 mod srf_extrusions;
@@ -1474,6 +1475,7 @@ pub const HOST_RUN_COMMANDS: &[&str] = &[
     "DeleteFace",
     "Smash",
     "UnrollSrf",
+    "Squish",
     "Options",
     "FilletCorners",
     "RemapCPlane",
@@ -2243,6 +2245,7 @@ pub const HOST_DISPATCH_KEYS: &[&str] = &[
     "deletefaces",
     "smash",
     "unrollsrf",
+    "squish",
     "explode",
     // FilletCorners / RemapCPlane / MakeHole (`shape_cmds`).
     "filletcorners",

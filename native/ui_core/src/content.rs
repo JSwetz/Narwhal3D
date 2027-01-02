@@ -833,6 +833,7 @@ const NATIVE_MENU_ROWS: &[(&str, &str, &str, &str)] = &[
     ("Surface", "", "heightfield", "Heightfield from Image..."),
     ("Surface", "Surface Edit Tools", "rebuilduv", "Rebuild UV"),
     ("Surface", "Surface Edit Tools", "fitsrf", "Fit Surface"),
+    ("Surface", "Surface Edit Tools", "squish", "Squish"),
     ("Surface", "Surface Edit Tools", "setsurfacetangent", "Set Surface Tangent"),
     ("Solid", "Create and Edit", "tcone", "Truncated Cone (Two Points)"),
     (

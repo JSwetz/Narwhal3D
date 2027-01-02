@@ -268,6 +268,7 @@ pub mod soft_transform;
 pub mod solid_constraints;
 pub mod split_isocurve;
 pub mod split_refit;
+pub mod squish;
 pub mod srf_extend;
 pub mod srf_pt_grid;
 pub mod srf_seam;

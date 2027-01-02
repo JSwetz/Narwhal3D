@@ -20,7 +20,7 @@ use narwhal_pure_core::{smash, srf_extend};
 /// Smash's options as shown; only their defaults are implemented.
 pub(super) const SMASH_OPTIONS: [&str; 3] = ["Explode=No", "Labels=No", "KeepProperties=No"];
 
-fn as_core(s: NurbsSurface) -> srf_extend::Surface {
+pub(super) fn as_core(s: NurbsSurface) -> srf_extend::Surface {
     srf_extend::Surface {
         order: s.order,
         count: s.count,
@@ -33,7 +33,7 @@ fn as_core(s: NurbsSurface) -> srf_extend::Surface {
 /// An untrimmed one-face brep, as the viewport shows it. The document keeps it as a bare
 /// surface, whose display (`authority::from_display`) has `planar: false`; the copy the
 /// viewport is given has to say the same, or it differs from the document's own display.
-fn surface_geometry(s: srf_extend::Surface) -> Geometry {
+pub(super) fn surface_geometry(s: srf_extend::Surface) -> Geometry {
     Geometry::Brep {
         faces: vec![Face {
             surface: NurbsSurface {

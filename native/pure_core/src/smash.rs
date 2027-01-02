@@ -51,7 +51,7 @@ impl Flat {
     }
 }
 
-fn valid(s: &Surface) -> bool {
+pub(crate) fn valid(s: &Surface) -> bool {
     (0..2).all(|d| {
         s.order[d] >= 2
             && s.count[d] >= s.order[d]
@@ -110,13 +110,13 @@ fn basis(k: &[f64], p: usize, n: usize, t: f64) -> (usize, Vec<f64>, Vec<f64>) {
     (span - p, value, deriv)
 }
 
-struct Eval<'a> {
+pub(crate) struct Eval<'a> {
     s: &'a Surface,
     k: [Vec<f64>; 2],
 }
 
 impl<'a> Eval<'a> {
-    fn new(s: &'a Surface) -> Self {
+    pub(crate) fn new(s: &'a Surface) -> Self {
         Eval {
             s,
             k: [full(&s.knots[0]), full(&s.knots[1])],
@@ -128,8 +128,13 @@ impl<'a> Eval<'a> {
         [s.knots[d][s.order[d] - 2], s.knots[d][s.count[d] - 1]]
     }
 
+    /// The basis of direction `d` at `t`: first index, values, first derivatives.
+    pub(crate) fn basis(&self, d: usize, t: f64) -> (usize, Vec<f64>, Vec<f64>) {
+        basis(&self.k[d], self.s.order[d] - 1, self.s.count[d], t)
+    }
+
     /// Point and first partial derivatives at `(u, v)`.
-    fn jet(&self, u: f64, v: f64) -> [P3; 3] {
+    pub(crate) fn jet(&self, u: f64, v: f64) -> [P3; 3] {
         let s = self.s;
         let (iu, nu, du) = basis(&self.k[0], s.order[0] - 1, s.count[0], u);
         let (iv, nv, dv) = basis(&self.k[1], s.order[1] - 1, s.count[1], v);
@@ -185,7 +190,7 @@ fn area(e: &Eval) -> f64 {
 }
 
 /// The lengths of the four boundary edges: v = v0, v = v1, u = u0, u = u1.
-fn edges(e: &Eval) -> [f64; 4] {
+pub(crate) fn edges(e: &Eval) -> [f64; 4] {
     let [u0, u1] = e.domain(0);
     let [v0, v1] = e.domain(1);
     let along_u = |v: f64| integral(u0, u1, |u| norm(e.jet(u, v)[1])).abs();

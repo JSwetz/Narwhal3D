@@ -111,6 +111,20 @@ impl FaceEditMade {
         }
     }
 
+    /// New exact objects and archives, each on its source's layer (Squish).
+    pub(super) fn adding(
+        add: Vec<(hd::Id, hd::PreparedObject)>,
+        curves: Vec<(hd::Id, Arc<[u8]>)>,
+        report: String,
+    ) -> Self {
+        Self {
+            add,
+            curves,
+            report,
+            ..Self::default()
+        }
+    }
+
     /// These objects deleted in the same Undo step (ReplaceEdge KeepTrimObjects=No).
     pub(super) fn deleting(mut self, ids: Vec<hd::Id>) -> Self {
         self.delete = ids;
@@ -193,6 +207,10 @@ impl App {
             Step::Faces
         };
         self.exc = Some(r);
+        if ready && self.exc.as_ref().is_some_and(|r| r.kind == Kind::Squish) {
+            self.exc.as_mut().expect("running").set.clear();
+            return self.squish_enter();
+        }
         if ready && self.exc.as_ref().is_some_and(|r| r.kind == Kind::UnrollSrf) {
             return self.unroll_carry_step();
         }
@@ -264,6 +282,9 @@ impl App {
                 .face_pick_advance()
                 .unwrap_or_else(|| self.exc_end(format!("{name} cancelled"), false));
         }
+        if text.is_empty() && r.kind == Kind::Squish {
+            return self.squish_enter();
+        }
         if text.is_empty() && r.kind == Kind::UnrollSrf && r.step == Step::Objects {
             let ids = self.selected_ids();
             let r = self.exc.as_mut().expect("running");
@@ -319,6 +340,7 @@ impl App {
                 }
             }
             Kind::SplitFace => return self.split_face_option(&opt, val.as_deref(), text),
+            Kind::Squish => return self.squish_option(&opt, val.as_deref()),
             Kind::UnrollSrf if is("Labels") => {
                 if toggle(val.as_deref(), false) {
                     return self.exc_say(format!("{name}: Labels=Yes is not implemented yet"));

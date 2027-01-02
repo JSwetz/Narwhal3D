@@ -68,6 +68,8 @@ pub(super) enum Kind {
     Make2D,
     EdgeContinuity,
     UnrollSrf,
+    // Squish (#1881): `squish`.
+    Squish,
     MergeCoplanarFace,
     SplitFace,
     CutVolume,
@@ -110,6 +112,7 @@ const NAMES: &[(&str, Kind)] = &[
     ("Make2D", Kind::Make2D),
     ("EdgeContinuity", Kind::EdgeContinuity),
     ("UnrollSrf", Kind::UnrollSrf),
+    ("Squish", Kind::Squish),
     ("MergeCoplanarFace", Kind::MergeCoplanarFace),
     ("SplitFace", Kind::SplitFace),
     ("CutVolume", Kind::CutVolume),
@@ -153,6 +156,7 @@ impl Kind {
                 | Kind::UntrimHoles
                 | Kind::MergeAllCoplanarFaces
                 | Kind::UnrollSrf
+                | Kind::Squish
                 | Kind::MergeCoplanarFace
                 | Kind::SplitFace
                 | Kind::RemoveEdge
@@ -179,7 +183,10 @@ impl Kind {
     pub(super) fn objects_only(self) -> bool {
         matches!(
             self,
-            Kind::MergeAllCoplanarFaces | Kind::MergeAllEdges | Kind::ExtractPipedCurve
+            Kind::MergeAllCoplanarFaces
+                | Kind::MergeAllEdges
+                | Kind::ExtractPipedCurve
+                | Kind::Squish
         )
     }
 }
@@ -357,6 +364,9 @@ pub(super) struct Running {
     pub(super) keep_props: bool,
     /// UnrollSrf: the curves and points picked to go along (the second step).
     pub(super) carry: Vec<hd::Id>,
+    /// Squish: what may become longer, and shorter.
+    pub(super) stretchable: bool,
+    pub(super) compressible: bool,
     /// MergeCoplanarFace: MergeAllCoplanar.
     pub(super) all_coplanar: bool,
     /// SplitFace: IsoCurves Direction (0 U, 1 V, 2 Both). ReplaceEdge: Mode (0
@@ -536,6 +546,8 @@ impl App {
             // OURS: UnrollSrf KeepProperties=No (the result on the source layer only).
             keep_props: false,
             carry: Vec::new(),
+            stretchable: true,
+            compressible: true,
             all_coplanar: false,
             direction: 0,
             split_points: Vec::new(),
@@ -569,7 +581,8 @@ impl App {
             | Kind::MergeAllCoplanarFaces
             | Kind::MergeAllEdges
             | Kind::ExtractPipedCurve
-            | Kind::UnrollSrf => {
+            | Kind::UnrollSrf
+            | Kind::Squish => {
                 // OURS: DupFaceBorder output goes to the current layer by default.
                 r.output_input = false;
                 return Some(self.face_edit_start(r));
@@ -646,6 +659,7 @@ impl App {
                  when done ( Explode={} ):",
                 yn(r.explode)
             ),
+            Step::Objects if r.kind == Kind::Squish => super::squish::prompt(r),
             Step::Objects if r.kind == Kind::MergeAllCoplanarFaces => {
                 "Select polysurfaces to merge coplanar faces. Press Enter when done:".into()
             }
