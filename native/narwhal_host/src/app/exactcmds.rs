@@ -1790,11 +1790,14 @@ fn sections_made(
     let owners = cut.owners();
     // ClippingSections: what each clipping plane cut, as (clipping plane, input).
     let mut hit: Vec<(usize, usize)> = Vec::new();
+    // The planes with a note of their own.
+    let mut noted: Vec<usize> = Vec::new();
     for (k, (o, n, plane)) in cut.faces(lo, hi)?.into_iter().enumerate() {
         let k_plane = owners.get(k).copied().unwrap_or(k);
         let clip = cut.clip(k_plane);
         let spared = |src: usize| clip.is_some_and(|c| !c.applies[src]);
         planes = k_plane + 1;
+        let notes_before = notes.len();
         let mut here = Vec::new();
         for (nm, s, b, src) in &shapes {
             let (s0, s1) = span([b[0], b[1], b[2]], [b[3], b[4], b[5]], o, n);
@@ -1842,6 +1845,9 @@ fn sections_made(
                 Err(e) => notes.push(format!("{nm}: {e}")),
             }
         }
+        if notes.len() > notes_before {
+            noted.push(k_plane);
+        }
     }
     let tol = crate::commands::DOCUMENT_TOLERANCE;
     let mut archives: Vec<Arc<[u8]>> = Vec::new();
@@ -1872,7 +1878,7 @@ fn sections_made(
         }
     }
     if let Planes::Clips(clips) = &cut {
-        notes.extend(super::clip_sections::notes(clips, &hit));
+        notes.extend(super::clip_sections::notes(clips, &hit, &noted));
     }
     let mut tail = String::new();
     if !skipped.is_empty() {

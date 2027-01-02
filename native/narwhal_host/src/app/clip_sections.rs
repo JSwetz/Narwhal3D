@@ -37,10 +37,11 @@ pub(super) fn prompt(r: &Running) -> String {
 }
 
 /// The planes that made nothing, by name, and the fills that were not made. `hit`: what
-/// was cut, as (clipping plane, input object).
-pub(super) fn notes(clips: &[Clip], hit: &[(usize, usize)]) -> Vec<String> {
+/// was cut, as (clipping plane, input object); `noted`: the planes that a message already
+/// says something about, such as a cut that failed.
+pub(super) fn notes(clips: &[Clip], hit: &[(usize, usize)], noted: &[usize]) -> Vec<String> {
     let mut out: Vec<String> = (clips.iter().enumerate())
-        .filter(|(k, _)| !hit.iter().any(|(c, _)| c == k))
+        .filter(|(k, _)| !noted.contains(k) && !hit.iter().any(|(c, _)| c == k))
         .map(|(_, c)| format!("{} cuts nothing", c.label))
         .collect();
     if hit.iter().any(|&(c, src)| clips[c].filled[src]) {
@@ -188,6 +189,7 @@ mod tests {
     fn said(a: &App, s: &str) -> bool {
         a.hud.cmd.transcript().iter().any(|l| l.contains(s))
     }
+    #[cfg(feature = "exact")]
     fn doc(a: &App) -> &hd::Document {
         &a.history.authority.as_ref().unwrap().doc
     }
@@ -238,6 +240,7 @@ mod tests {
         a.scene.selected.clear();
         id
     }
+    #[cfg(feature = "exact")]
     fn select(a: &mut App, ids: &[hd::Id]) {
         a.scene.selected = ids
             .iter()
@@ -261,6 +264,7 @@ mod tests {
         p.sort_by(|a, b| a.partial_cmp(b).unwrap());
         p
     }
+    #[cfg(feature = "exact")]
     fn near(got: &[P3], want: &[P3]) -> bool {
         got.len() == want.len()
             && (got.iter().zip(want)).all(|(p, q)| (0..3).all(|i| (p[i] - q[i]).abs() < 1e-9))
@@ -268,6 +272,7 @@ mod tests {
 
     /// Enter alone cuts with every enabled plane, a depth also at its far side, in ONE
     /// Undo step; the planes and the cut curves stay as they were.
+    #[cfg(feature = "exact")]
     #[test]
     fn enter_cuts_with_every_enabled_plane_and_its_far_side() {
         let mut a = app();
@@ -312,6 +317,7 @@ mod tests {
 
     /// Selected planes cut alone, one that is off too; other objects selected with them
     /// are named as left out, and alone they are refused.
+    #[cfg(feature = "exact")]
     #[test]
     fn selected_planes_cut_alone() {
         let mut a = app();
@@ -337,6 +343,7 @@ mod tests {
 
     /// Each plane cuts only what it clips: listed objects or layers, in or out, and no
     /// hidden object. A hidden plane does not cut.
+    #[cfg(feature = "exact")]
     #[test]
     fn each_plane_cuts_the_objects_it_applies_to() {
         let mut a = app();
@@ -383,6 +390,7 @@ mod tests {
 
     /// One group per clipping plane (both of its cuts), and each result on its source's
     /// layer, when asked for.
+    #[cfg(feature = "exact")]
     #[test]
     fn groups_and_properties_follow_the_options() {
         let mut a = app();
@@ -431,6 +439,7 @@ mod tests {
 
     /// A plane that cuts nothing is named, and adds nothing; with no cut at all nothing
     /// changes, and without an enabled plane the command ends.
+    #[cfg(feature = "exact")]
     #[test]
     fn a_plane_that_cuts_nothing_is_named() {
         let mut a = app();
@@ -450,6 +459,21 @@ mod tests {
         assert!(last(&a).contains("no sections found"), "{}", last(&a));
         assert_eq!(a.scene.doc.objects.len(), n);
         assert_eq!(doc(&a).undo_count(), undos);
+    }
+
+    /// A plane with an object that could not be cut (here a line lying in it; in a build
+    /// without the exact kernel any line) gets that reason, not "cuts nothing".
+    #[test]
+    fn a_cut_that_fails_is_not_called_nothing() {
+        let mut a = app();
+        typed(&mut a, "Line\n1,0,3\n5,0,3\n");
+        a.scene.selected.clear();
+        fresh(&mut a);
+        clip(&mut a, "Low", &level(3.0));
+        typed(&mut a, "ClippingSections\n\n");
+        assert!(last(&a).contains("(Line1"), "{}", last(&a));
+        assert!(!said(&a, "cuts nothing"), "{}", last(&a));
+        assert!(points(&a).is_empty());
     }
 
     /// Meshes are not cut yet: counted when a plane clips them.
