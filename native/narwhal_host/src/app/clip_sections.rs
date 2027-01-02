@@ -198,11 +198,6 @@ mod tests {
         a.sync();
         hd::Id(a.scene.doc.objects.last().unwrap().id)
     }
-    fn add(a: &mut App, g: Geometry) -> hd::Id {
-        a.ensure_authority().unwrap();
-        a.history.add(&mut a.scene.doc, g).unwrap();
-        fresh(a)
-    }
     /// A vertical line through (x, y), from z = 0 to z = 10.
     fn pole(a: &mut App, x: f64, y: f64) -> hd::Id {
         let n = a.scene.doc.objects.len();
@@ -517,10 +512,10 @@ mod tests {
 
     #[cfg(feature = "exact")]
     fn solid(a: &mut App, recipe: &str) -> hd::Id {
-        add(
-            a,
-            Geometry::Solid(crate::exact::Source::Recipe(recipe.into())),
-        )
+        a.ensure_authority().unwrap();
+        let g = Geometry::Solid(crate::exact::Source::Recipe(recipe.into()));
+        a.history.add(&mut a.scene.doc, g).unwrap();
+        fresh(a)
     }
 
     /// The same curves as Section on the same plane: closed, exact, one per solid.
