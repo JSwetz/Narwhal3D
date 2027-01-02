@@ -123,10 +123,10 @@ impl App {
         if planes.is_empty() {
             return self.exc_end(format!("{NAME}: there is no enabled clipping plane"), false);
         }
-        // What can be cut: the shown curves, surfaces and solids. Meshes and blocks are
-        // counted; lights and clipping planes are shown as annotations, and a section fill
+        // What can be cut: the shown curves, surfaces and solids. Meshes, SubDs and blocks
+        // are counted; lights and clipping planes are shown as annotations, and a section fill
         // is no object of the document.
-        let (mut ids, mut meshes, mut blocks) = (Vec::new(), 0, 0);
+        let (mut ids, mut meshes, mut subds, mut blocks) = (Vec::new(), 0, 0, 0);
         for o in &self.scene.doc.objects {
             let id = hd::Id(o.id);
             if doc.object(id).is_none() {
@@ -135,6 +135,7 @@ impl App {
             let clipped = planes.iter().any(|(_, c)| doc.clip_applies(c, id));
             match o.geometry {
                 Geometry::Mesh { .. } => meshes += usize::from(clipped),
+                Geometry::SubD(_) => subds += usize::from(clipped),
                 Geometry::Instance(_) => blocks += usize::from(clipped),
                 Geometry::Curve(_) | Geometry::Brep { .. } | Geometry::Solid(_) => ids.push(id),
                 Geometry::Point(_) | Geometry::Points(_) | Geometry::Annotation { .. } => {}
@@ -161,7 +162,11 @@ impl App {
                 }
             })
             .collect();
-        for (n, what) in [(meshes, "mesh(es)"), (blocks, "block instance(s)")] {
+        for (n, what) in [
+            (meshes, "mesh(es)"),
+            (subds, "SubD(s)"),
+            (blocks, "block instance(s)"),
+        ] {
             if n > 0 {
                 self.hud.cmd.message(format!(
                     "{NAME}: cutting {n} {what} is not implemented yet -- left out"
@@ -476,15 +481,27 @@ mod tests {
         assert!(points(&a).is_empty());
     }
 
-    /// Meshes are not cut yet: counted when a plane clips them.
+    /// Meshes and SubDs are not cut yet: counted when a plane clips them.
     #[test]
-    fn meshes_are_named_as_not_cut_yet() {
+    fn meshes_and_subds_are_named_as_not_cut_yet() {
         let mut a = app();
-        typed(&mut a, "MeshBox\n0,0,0\n4,4,0\n6\n2\n2\n2\n");
+        typed(&mut a, "MeshBox\n0,0,0\n4,4,0\n6\n");
+        fresh(&mut a);
+        let corners = std::array::from_fn(|i| {
+            let (x, y) = ([0.0, 4.0, 4.0, 0.0][i % 4], [0.0, 0.0, 4.0, 4.0][i % 4]);
+            [x, y, 4.0 * (i / 4) as f64]
+        });
+        let subd = hd::subd::reference_box(&corners, [2, 2, 2], 0.0).unwrap();
+        let h = a.history.authority.as_mut().unwrap();
+        let object = (h.doc)
+            .new_object(subd.into(), h.doc.current_layer())
+            .unwrap();
+        h.step("SubD", |t| t.add_object(object)).unwrap();
         fresh(&mut a);
         clip(&mut a, "Low", &level(3.0));
         typed(&mut a, "ClippingSections\n\n");
         assert!(said(&a, "cutting 1 mesh(es) is not implemented yet"));
+        assert!(said(&a, "cutting 1 SubD(s) is not implemented yet"));
         assert!(points(&a).is_empty());
     }
 
